@@ -1,12 +1,11 @@
-// Prueba de la PROPUESTA supabase/propuesta-sorteo-hueco.sql (no aplicada en Supabase).
-// Corre schema.sql + la propuesta en un Postgres local y revisa el sorteo nuevo.
-// Uso: node probar-propuesta-hueco.mjs ../supabase/schema.sql ../supabase/propuesta-sorteo-hueco.sql
+// Prueba del sorteo del hueco (versión 0.4). La corrección ya es parte de schema.sql.
+// Corre schema.sql en un Postgres local y revisa el sorteo y la reparación de planes viejos.
+// Uso: node probar-sorteo.mjs ../supabase/schema.sql
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
 const schema = readFileSync(process.argv[2], 'utf8');
-const propuesta = readFileSync(process.argv[3], 'utf8');
 const db = new PGlite();
 let ok = 0, mal = 0;
 const check = (nombre, cond, extra = '') => {
@@ -23,9 +22,8 @@ await db.exec(`
   grant execute on function auth.uid() to anon, authenticated;
 `);
 await db.exec(schema);
-await db.exec(propuesta);
-await db.exec(propuesta);
-check('la propuesta corre dos veces sin error sobre schema.sql', true);
+await db.exec(schema);
+check('schema.sql con la corrección del sorteo corre dos veces sin error', true);
 await db.exec(`update public.cohortes set cupo = 1000 where codigo = 'PRUEBA'`).catch(() => {});
 
 let n = 0;
@@ -80,6 +78,48 @@ check('el plan sigue guardándose una sola vez', await (async () => {
   catch (err) { return err.message.includes('plan_ya_guardado'); }
   finally { await db.exec(`reset role; set test.uid = '';`); }
 })());
+
+// hueco_sorteado: solo true cuando hubo sorteo de verdad
+const sorteado = async acciones => {
+  const est = await persona(acciones);
+  const r = await db.query(`select hueco_sorteado from public.participantes where alias = $1`, [est.alias]);
+  return r.rows[0].hueco_sorteado;
+};
+check('dos acciones libres: hueco_sorteado = true', await sorteado(['caminar', 'agua']) === true);
+check('una libre y una con momento propio: hueco_sorteado = false', await sorteado(['caminar', 'pantallas']) === false);
+check('dos con momento propio: hueco_sorteado = false', await sorteado(['pantallas', 'levantarse']) === false);
+check('una sola acción: hueco_sorteado = false', await sorteado(['caminar']) === false);
+
+// mi_estado manda el día en que se guardó el plan
+e = await persona(['caminar', 'agua']);
+check('mi_estado manda plan_desde = hoy para un plan recién guardado', e.plan_desde === e.hoy, JSON.stringify([e.plan_desde, e.hoy]));
+
+// Reparación de planes guardados antes de la corrección
+const viejo = async (acciones, conHueco) => {
+  const est = await persona(acciones);
+  await db.query(`update public.participantes set accion_con_hueco = $2, hueco_sorteado = null where alias = $1`, [est.alias, conHueco]);
+  return est.alias;
+};
+const v1 = await viejo(['caminar', 'pantallas'], 'pantallas');   // el caso real del 26-nov
+const v2 = await viejo(['pantallas', 'levantarse'], 'levantarse');
+const v3 = await viejo(['caminar', 'agua'], 'agua');             // sorteo viejo válido
+const v4 = await viejo(['caminar', 'pantallas'], 'caminar');     // quedó bien, pero no fue sorteo válido
+const v5 = await viejo(['pantallas'], 'pantallas');
+await db.exec(schema);
+const fila = async alias => (await db.query(`select accion_con_hueco as h, hueco_sorteado as s from public.participantes where alias = $1`, [alias])).rows[0];
+let f = await fila(v1);
+check('reparación: el hueco mal puesto en «pantallas» pasa a caminar y no cuenta como sorteado', f.h === 'caminar' && f.s === false, JSON.stringify(f));
+f = await fila(v2);
+check('reparación: dos acciones con momento propio quedan sin hueco', f.h === null && f.s === false, JSON.stringify(f));
+f = await fila(v3);
+check('reparación: un sorteo viejo entre dos acciones libres se conserva y cuenta como sorteado', f.h === 'agua' && f.s === true, JSON.stringify(f));
+f = await fila(v4);
+check('reparación: libre + momento propio conserva su hueco, sin contar como sorteado', f.h === 'caminar' && f.s === false, JSON.stringify(f));
+f = await fila(v5);
+check('reparación: una sola acción con momento propio queda sin hueco', f.h === null && f.s === false, JSON.stringify(f));
+await db.exec(schema);
+const f2 = await fila(v3), f1 = await fila(v1);
+check('la reparación corrida otra vez no cambia nada', f2.h === 'agua' && f2.s === true && f1.h === 'caminar' && f1.s === false);
 
 console.log(`\n${ok} pruebas pasaron, ${mal} fallaron`);
 process.exit(mal ? 1 : 0);

@@ -106,7 +106,9 @@ async function nuevoCelular(conConfig = true, esquema = 'light') {
   const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'es-MX', colorScheme: esquema });
   await ctx.exposeFunction('__db', backend);
   await ctx.route('**/cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'text/javascript', body: STUB }));
-  if (conConfig) await ctx.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: CONFIG }));
+  // Sin configurar = un config.js vacío (el del repositorio ya trae la URL y la llave publicable)
+  await ctx.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript',
+    body: conConfig ? CONFIG : `window.RETO_CONFIG = { supabaseUrl: '', supabaseKey: '' };` }));
   const pagina = await ctx.newPage();
   const errores = [];
   pagina.on('pageerror', e => errores.push(e.message));
@@ -179,6 +181,9 @@ check('2 tarjetas: una con hueco y otra sin hueco',
   (await p.locator('.accion').count()) === 2 && (await p.locator('.hueco.sin').count()) === 1
   && (await p.locator('.hueco:not(.sin)').textContent()).includes('hora de la comida'));
 check('saludo con el alias', (await p.textContent('#saludo')) === 'Colibri22');
+await p.waitForFunction(() => !document.getElementById('toast').hidden);
+check('v0.4: al guardar el plan confirma sin hablar del sorteo', (await p.textContent('#toast')) === 'Listo. Tu plan quedó guardado.', await p.textContent('#toast'));
+check('v0.4: quien entra hoy no ve aviso de «ayer sin registrar»', !(await p.locator('#tab-ayer.falta').count()));
 
 // registrar hoy
 const t0 = Date.now();
@@ -186,8 +191,12 @@ await p.locator('.accion').nth(0).locator('button.check').tap();
 await p.waitForFunction(() => document.getElementById('semana-texto').textContent.startsWith('1 de 4'));
 check('un solo toque marca la acción y actualiza la semana', (await p.textContent('#semana-texto')) === '1 de 4 días · 25 % de tu meta', await p.textContent('#semana-texto'));
 check('el toque responde en menos de 1 s', Date.now() - t0 < 1000);
+await p.waitForFunction(() => document.getElementById('toast').textContent.startsWith('Día cumplido'));
+check('v0.4: el primer «sí» del día se confirma con la racha', (await p.textContent('#toast')) === 'Día cumplido. Hoy empieza tu racha.', await p.textContent('#toast'));
 await p.locator('.accion').nth(1).locator('button.check').tap();
 await p.waitForFunction(() => document.querySelectorAll('.accion button.check[aria-pressed="true"]').length === 2);
+await p.waitForFunction(() => document.getElementById('toast').textContent.includes('dos acciones'));
+check('v0.4: al cumplir las dos acciones también lo confirma', (await p.textContent('#toast')) === 'Cumpliste tus dos acciones de hoy.', await p.textContent('#toast'));
 await p.locator('.accion').nth(1).locator('button.check').tap();
 await p.waitForFunction(() => document.querySelectorAll('.accion button.check[aria-pressed="true"]').length === 1);
 check('otro toque desmarca: queda una cumplida y una no', (await p.locator('.accion').nth(0).locator('button.check').getAttribute('aria-pressed')) === 'true'
@@ -206,9 +215,12 @@ check('registrar ayer cuenta en la semana que le toca', true);
 const filasBD = (await db.query(`select fecha::text, accion_id, cumplio from public.registros order by fecha, accion_id`)).rows;
 check('en la base quedan 3 registros: 2 de hoy y 1 de ayer', filasBD.length === 3, JSON.stringify(filasBD));
 
-// mover franja
+// mover franja (v0.4: el hueco se mueve desde «Mis datos», ya no desde el registro)
+check('v0.4: el registro diario ya no trae el selector del hueco', (await p.locator('#v-hoy #cambiar-franja').count()) === 0);
+await p.tap('#nav-datos');
 await p.locator('#cambiar-franja .opcion', { hasText: 'Al llegar a casa' }).tap();
 await p.waitForTimeout(300);
+await p.tap('#nav-hoy');
 await p.tap('#tab-hoy');
 check('mover la franja se refleja en la tarjeta', (await p.locator('.hueco:not(.sin)').textContent()).includes('al llegar a casa'));
 check('y queda guardada en la base', (await db.query(`select franja from public.participantes`)).rows[0].franja === 'llegar_casa');
@@ -451,7 +463,49 @@ await foto(E.pagina, '15-acciones-claro');
 await E.pagina.goto(BASE + '/aviso.html');
 check('el aviso de privacidad lleva la marca y respeta el tema elegido', (await E.pagina.title()).includes('Racha') && (await tema(E.pagina)) === 'claro');
 
-const todos = [...A.errores, ...B.errores, ...C.errores, ...D.errores, ...E.errores];
+// ===== v0.4: ayer sin registrar =====
+const G = await nuevoCelular();
+const g = G.pagina;
+await g.goto(BASE + '/?c=PRUEBA');
+await g.waitForSelector('#v-alta:not([hidden])');
+await pon(g, 'Nutria77');
+await g.check('#acepta');
+await g.tap('#btn-alta');
+await g.waitForSelector('#lista-catalogo .opcion');
+await g.locator('#lista-catalogo .opcion', { hasText: 'Caminar' }).tap();
+await g.tap('#btn-acciones');
+await g.locator('#opciones-franja .opcion', { hasText: 'Antes de clase' }).tap();
+await g.locator('#opciones-dias .opcion', { hasText: '3' }).tap();
+await g.tap('#btn-hueco');
+await g.waitForSelector('#v-hoy:not([hidden])');
+// Como si llevara dos días en el reto y ayer no hubiera registrado nada
+await admin(`update public.participantes set plan_en = plan_en - interval '2 days' where alias = 'Nutria77'`);
+await g.reload();
+await g.waitForSelector('#v-hoy:not([hidden])');
+check('v0.4: con ayer sin registrar, la pestaña «Ayer» lleva un punto',
+  (await g.locator('#tab-ayer.falta .punto-falta').count()) === 1 && (await g.getAttribute('#tab-ayer', 'aria-label')) === 'Ayer: sin registrar');
+await foto(g, '17-ayer-sin-registrar');
+await g.tap('#tab-ayer');
+await g.locator('.accion').nth(0).locator('button.check').tap();
+await g.waitForFunction(() => document.getElementById('toast').textContent.startsWith('Ayer quedó registrado'));
+check('v0.4: al registrar ayer se confirma y el punto desaparece', !(await g.locator('#tab-ayer.falta').count()) && (await g.getAttribute('#tab-ayer', 'aria-label')) === null);
+await g.tap('#nav-datos');
+await g.waitForSelector('#v-datos:not([hidden])');
+check('v0.4: «Mis datos» trae el selector del hueco', await g.locator('#v-datos #cambiar-franja .opcion[aria-checked="true"]').isVisible());
+await foto(g, '18-mis-datos-hueco');
+
+// ===== v0.4: abierta desde el ícono de la pantalla de inicio (sin sesión) =====
+const F = await nuevoCelular();
+await F.pagina.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true }); });
+const usuariosAntes = (await db.query(`select count(*)::int n from auth.users`)).rows[0].n;
+await F.pagina.goto(BASE + '/?c=PRUEBA');
+await F.pagina.waitForSelector('#v-aviso-sistema:not([hidden])');
+check('v0.4: desde el ícono de inicio y sin sesión no ofrece el alta: manda al navegador',
+  (await F.pagina.textContent('#sistema-titulo')) === 'Abre Racha desde tu navegador' && !(await visible(F.pagina, 'v-alta')));
+check('v0.4: y no se crea ninguna sesión nueva', (await db.query(`select count(*)::int n from auth.users`)).rows[0].n === usuariosAntes);
+check('v0.4: el manifiesto pide abrir en el navegador, no como app aparte', manifiesto.display === 'browser');
+
+const todos = [...A.errores, ...B.errores, ...C.errores, ...D.errores, ...E.errores, ...F.errores, ...G.errores];
 check('sin errores de JavaScript en consola', todos.length === 0, JSON.stringify(todos));
 
 await navegador.close();

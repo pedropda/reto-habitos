@@ -43,7 +43,22 @@
 
 ### Sábado 28 de noviembre
 
-- _Por llenar._
+- **Aclaración sobre la versión 0.3:** quedó publicada el mismo 26-nov (commit `f1617a5`); la página pública ya es Racha desde ese día.
+- **Revisiones externas pedidas.** El aviso de privacidad se mandó a revisión con un profesor de Derecho Informático de la EBC (quién puede firmar como responsable, si el registro diario cuenta como dato sensible, qué hay que informar por tener los servidores en Estados Unidos y qué pide la ley de 2025). El catálogo de micro-acciones y la frase «no es diagnóstico ni consejo médico» se mandaron a revisión con dos profesionales de la salud. Se pidieron respuestas para el 2 y el 3 de diciembre. Falta la respuesta de los tres.
+- **Responsable del aviso.** Ana del Carmen Tamayo Aranday, con su correo de la EBC: lleva la privacidad del proyecto desde la Fase 2. Sus datos ya están en `js/config.js`, así que el aviso deja de decir «por definir». Falta avisar al profesor, con copia a Ana, y su visto bueno antes de publicar.
+- **Revisión de la página con una sola pregunta: ¿qué hace que alguien vuelva mañana?** Con apoyo de Claude se recorrió cada pantalla. El registro diario ya estaba bien (abre en hoy, un toque, semana y racha arriba). Se encontraron y corrigieron estos puntos, como **versión 0.4**:
+  - *Sorteo del hueco.* La corrección del 26-nov se integró a `supabase/schema.sql`: las acciones con momento propio no se llevan el hueco. Se agregó `participantes.hueco_sorteado` para que el indicador 4 use solo a quienes sí tuvieron sorteo, y una reparación para los planes guardados antes.
+  - *Sin recompensa después del toque.* Ahora el primer «sí» del día responde «Día cumplido. Racha: N días».
+  - *Un día olvidado no avisaba.* Si ayer quedó sin registrar y la meta de la semana sigue abierta, la pestaña «Ayer» lleva un punto.
+  - *El selector del hueco estorbaba en el registro.* Se pasó a «Mis datos».
+  - *El alta hablaba del «sorteo» y repetía tres veces lo de la privacidad.* Se recortó el texto; el aviso y las dos casillas no se tocaron.
+  - *Pantalla de inicio del celular.* En iPhone, una página agregada a la pantalla de inicio se abre aparte del navegador y no comparte la sesión: la persona vería otra vez el alta y acabaría con dos alias. Ahora el alta pide no agregarla y, si alguien la abre así sin sesión, la página lo manda a su navegador. Falta probarlo en un iPhone real.
+- **Lo que se decidió no cambiar,** después de ver las pantallas: los cuatro huecos se quedan (son momentos concretos del día de quien trabaja y estudia, y la hipótesis 1 depende de ellos); los días por semana siguen sin valor por defecto (la pantalla mide contra la meta propia, y una meta inflada desanima); el catálogo sigue mostrando las 10 acciones (mostrar solo 4 dirigiría la elección).
+- **Pruebas en local:** 66 comprobaciones de la base de datos, 22 del sorteo y 90 de la página, todas aprobadas. De paso se corrigió una prueba que fallaba en el repositorio desde que `js/config.js` trae la llave publicable (esperaba un `config.js` vacío).
+- **Base de datos actualizada en Supabase (28-nov).** Se corrieron los cambios de la 0.4 con `supabase/migracion-0.4.sql`: son las mismas instrucciones de `schema.sql` que cambian entre la 0.3 y la 0.4, probadas antes en local contra la base anterior. Comprobado después en Supabase: las dos columnas nuevas, los dos momentos del catálogo, las funciones `guardar_plan` y `mi_estado` nuevas y los permisos sin cambio. En ese momento había 3 altas, 1 plan guardado y **0 registros diarios**: todavía nadie ha marcado un día con el Supabase real.
+- **Falta para publicar la 0.4:** commit y push; hacer el primer registro diario real en un celular con el enlace del equipo.
+- **Recordatorio diario:** el mensaje lleva el enlace sin código (`https://pedropda.github.io/reto-habitos/`), que entra directo al registro de quien ya tiene alta.
+- Capturas con datos de prueba: `docs/pantallas-v0.4.png`.
 
 ### Domingo 29 de noviembre · revisión y retrospectiva
 

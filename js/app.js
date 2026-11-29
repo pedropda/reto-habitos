@@ -1,5 +1,6 @@
-// Racha (antes «Reto de hábitos») · versión 0.3: marca, tema claro y ajustes de interfaz
-// sobre la versión 0.2 (iteraciones 1 y 2, historias 1 a 11).
+// Racha (antes «Reto de hábitos») · versión 0.4: ajustes para que la gente vuelva
+// (confirmación al cumplir, aviso de «ayer sin registrar», hueco en «Mis datos»)
+// sobre la versión 0.3 (marca y tema claro) y la 0.2 (historias 1 a 11).
 // Página estática: toda la lógica de reglas vive en supabase/schema.sql.
 (function () {
   'use strict';
@@ -153,12 +154,28 @@
       }
     } catch (e) { /* sin sesión: sigue al alta */ }
 
+    // El ícono de la pantalla de inicio abre la página aparte del navegador y no
+    // comparte la sesión (en iPhone pasa con cualquier página). Ahí no se da de
+    // alta a nadie: si no, la misma persona acabaría con dos alias.
+    if (abiertaComoApp()) {
+      detener('Abre Racha desde tu navegador',
+        'El ícono de la pantalla de inicio no guarda tu acceso. Abre el enlace que te mandó el equipo en el navegador donde te registraste (Safari o Chrome).');
+      return;
+    }
+
     if (!codigo) {
       detener('Necesitas tu enlace de invitación',
         'Abre la página con el enlace que te mandó el equipo. Si ya te habías registrado, usa el mismo celular y navegador de la primera vez.');
       return;
     }
     mostrar('v-alta');
+  }
+
+  function abiertaComoApp() {
+    try {
+      return window.navigator.standalone === true
+        || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+    } catch (e) { return false; }
   }
 
   async function refrescarYRutear() {
@@ -325,7 +342,7 @@
       }
       await refrescarYRutear();
       if (estado && estado.tiene_plan && estado.acciones.length === 2) {
-        toast('Listo. El sorteo decidió cuál de tus acciones lleva hueco.');
+        toast('Listo. Tu plan quedó guardado.');
       }
     } catch (e) {
       ponerError('error-hueco', mensajeDe(e));
@@ -349,6 +366,23 @@
     $('tab-hoy').setAttribute('aria-selected', String(!verAyer));
     $('tab-ayer').setAttribute('aria-selected', String(verAyer));
     $('fecha-dia').textContent = fechaLarga(fecha);
+
+    // Si ayer quedó sin registrar y la meta de la semana sigue abierta, la pestaña
+    // «Ayer» lleva un punto: un día olvidado todavía se puede recuperar.
+    var faltaAyer = !!estado.plan_desde && estado.plan_desde < estado.hoy
+      && (estado.dias_cumplidos_semana || 0) < (estado.dias_comprometidos || 0)
+      && !(estado.registros || []).some(function (x) { return x.fecha === estado.ayer; });
+    var tabAyer = $('tab-ayer');
+    tabAyer.textContent = 'Ayer';
+    tabAyer.classList.toggle('falta', faltaAyer);
+    if (faltaAyer) {
+      var punto = crear('span', 'punto-falta');
+      punto.setAttribute('aria-hidden', 'true');
+      tabAyer.appendChild(punto);
+      tabAyer.setAttribute('aria-label', 'Ayer: sin registrar');
+    } else {
+      tabAyer.removeAttribute('aria-label');
+    }
 
     var caja = $('lista-registro');
     caja.textContent = '';
@@ -388,7 +422,23 @@
     $('semana-barra').style.width = Math.min(100, estado.pct_semana || 0) + '%';
     pintarSemana();
 
+    // El hueco se mueve desde «Mis datos». Si ninguna acción lo lleva, no se muestra.
     pintarOpciones('cambiar-franja', FRANJAS, estado.franja, moverFranja);
+    $('tarjeta-franja').hidden = !estado.accion_con_hueco;
+  }
+
+  // Confirmación corta al cumplir: el primer «sí» de un día, o las dos acciones
+  function avisoDeCumplido(fecha, eraAyer, yaHabiaUnSi) {
+    var hechas = (estado.registros || []).filter(function (x) { return x.fecha === fecha && x.cumplio; }).length;
+    var r = estado.racha;
+    if (!yaHabiaUnSi) {
+      if (eraAyer) return 'Ayer quedó registrado.' + (r > 1 ? ' Racha: ' + r + ' días.' : '');
+      return r > 1 ? 'Día cumplido. Racha: ' + r + ' días.' : 'Día cumplido. Hoy empieza tu racha.';
+    }
+    if (estado.acciones.length === 2 && hechas === 2) {
+      return eraAyer ? 'Cumpliste tus dos acciones de ayer.' : 'Cumpliste tus dos acciones de hoy.';
+    }
+    return '';
   }
 
   // Historia 8: mi semana (lunes a domingo) y mi racha
@@ -423,6 +473,7 @@
     var fecha = verAyer ? estado.ayer : estado.hoy;
     var eraAyer = verAyer;
     var antes = JSON.parse(JSON.stringify(estado.registros || []));
+    var yaHabiaUnSi = antes.some(function (x) { return x.fecha === fecha && x.cumplio; });
     // Respuesta inmediata: se pinta primero y se guarda después
     estado.registros = antes.filter(function (x) { return !(x.fecha === fecha && x.accion === accion); });
     estado.registros.push({ fecha: fecha, accion: accion, cumplio: cumplio });
@@ -431,6 +482,9 @@
       await rpc('registrar', { p_accion: accion, p_cumplio: cumplio, p_ayer: eraAyer });
       estado = await rpc('mi_estado');
       pintarHoy();
+      var aviso = cumplio ? avisoDeCumplido(fecha, eraAyer, yaHabiaUnSi) : '';
+      if (aviso) toast(aviso);
+      else if (!cumplio) $('toast').hidden = true;   // al desmarcar, la confirmación anterior ya no aplica
     } catch (e) {
       estado.registros = antes;
       pintarHoy();

@@ -1,6 +1,7 @@
 -- =====================================================================
--- Reto de hábitos · base de datos (Supabase / Postgres)
--- Versión 0.2 · iteraciones 1 y 2 (historias 1 a 11)
+-- Racha (antes «Reto de hábitos») · base de datos (Supabase / Postgres)
+-- Versión 0.4 · iteraciones 1 y 2 (historias 1 a 11) + corrección del sorteo
+-- del hueco (28-nov-2026)
 --
 -- Cómo usarlo: Supabase > SQL Editor > pegar TODO este archivo > Run.
 -- Se puede correr varias veces sin romper nada.
@@ -45,6 +46,9 @@ create table if not exists public.catalogo (
 );
 -- Ajustes para bases creadas con la versión 0.1
 alter table public.catalogo add column if not exists emoji text;
+-- Versión 0.4 (28-nov-2026): acciones que ya traen su propio momento del día
+-- («antes de dormir», «al despertar»). Esas no se llevan el hueco en el sorteo.
+alter table public.catalogo add column if not exists momento text;
 alter table public.catalogo alter column minutos drop not null;
 alter table public.catalogo drop constraint if exists catalogo_categoria_check;
 alter table public.catalogo add constraint catalogo_categoria_check
@@ -66,6 +70,11 @@ create table if not exists public.participantes (
   plan_en             timestamptz,
   creado_en           timestamptz not null default now()
 );
+
+-- Versión 0.4 (28-nov-2026): true solo si el hueco se asignó AL AZAR entre dos
+-- acciones sin momento propio. La comparación de la hipótesis 1 (indicador 4)
+-- usa únicamente a quienes tienen true.
+alter table public.participantes add column if not exists hueco_sorteado boolean;
 
 -- Un alias no se repite dentro de la misma cohorte (sin importar mayúsculas)
 create unique index if not exists participantes_alias_unico
@@ -256,6 +265,9 @@ $$;
 
 -- Historias 2 y 3: 1 o 2 micro-acciones, franja y días comprometidos.
 -- Si eligió 2, aquí se sortea cuál lleva hueco (hipótesis 1).
+-- El hueco se sortea solo entre las acciones SIN momento propio (catalogo.momento
+-- vacío). Si solo una puede llevarlo, es esa; si ninguna puede, nadie lleva hueco.
+-- hueco_sorteado queda en true únicamente cuando hubo sorteo de verdad.
 -- El plan se guarda una sola vez; después solo se puede mover la franja.
 create or replace function public.guardar_plan(
   p_acciones text[],
@@ -273,6 +285,8 @@ declare
   v_n   int := coalesce(array_length(p_acciones, 1), 0);
   v_a   text;
   v_b   text;
+  v_a_libre boolean;
+  v_b_libre boolean := false;
 begin
   select * into v_p from public.participantes where id = v_uid;
   if not found then
@@ -301,10 +315,21 @@ begin
     raise exception 'dias_invalidos';
   end if;
 
+  -- «Libre» = la acción no trae su propio momento del día
+  select momento is null into v_a_libre from public.catalogo where id = v_a;
+  if v_b is not null then
+    select momento is null into v_b_libre from public.catalogo where id = v_b;
+  end if;
+
   update public.participantes set
     accion_a           = v_a,
     accion_b           = v_b,
-    accion_con_hueco   = case when v_b is null or random() < 0.5 then v_a else v_b end,
+    accion_con_hueco   = case
+      when v_a_libre and v_b_libre then case when random() < 0.5 then v_a else v_b end
+      when v_a_libre               then v_a
+      when v_b_libre               then v_b
+    end,
+    hueco_sorteado     = (v_a_libre and v_b_libre),
     franja             = p_franja,
     dias_comprometidos = p_dias,
     plan_en            = now()
@@ -394,13 +419,17 @@ begin
     'accion_con_hueco', v_p.accion_con_hueco,
     'acciones', coalesce((
       select jsonb_agg(jsonb_build_object('id', c.id, 'nombre', c.nombre, 'minutos', c.minutos,
-                                          'emoji', c.emoji, 'categoria', c.categoria)
+                                          'emoji', c.emoji, 'categoria', c.categoria,
+                                          'momento', c.momento)
                        order by (c.id = v_p.accion_con_hueco) desc, c.orden)
       from public.catalogo c
       where c.id in (v_p.accion_a, v_p.accion_b)
     ), '[]'::jsonb),
     'hoy', v_hoy,
     'ayer', v_hoy - 1,
+    -- Día (Ciudad de México) en que se guardó el plan: la página lo usa para no
+    -- avisar de un «ayer sin registrar» a quien entró hoy
+    'plan_desde', (v_p.plan_en at time zone 'America/Mexico_City')::date,
     'lunes', v_lunes,
     'registros', coalesce((
       select jsonb_agg(jsonb_build_object('fecha', r.fecha, 'accion', r.accion_id, 'cumplio', r.cumplio))
@@ -617,20 +646,20 @@ to authenticated;
 
 -- Catálogo (versión 2, 25-nov-2026): acciones básicas del día, con nombre corto.
 -- BORRADOR: falta la revisión del profesional de la salud aliado.
-insert into public.catalogo (id, categoria, nombre, minutos, emoji, orden) values
-  ('caminar',     'movimiento',   'Salir a caminar',                               15,   '🚶', 1),
-  ('estirar',     'movimiento',   'Estirarte',                                      5,   '🧘', 2),
-  ('fuerza',      'movimiento',   'Ejercicio corto sin equipo',                    10,   '💪', 3),
-  ('levantarse',  'sueno',        'Levantarte a tu hora, sin posponer la alarma',  null, '⏰', 4),
-  ('tender_cama', 'sueno',        'Tender tu cama',                                 5,   '🛏️', 5),
-  ('pantallas',   'sueno',        'Apagar pantallas antes de dormir',              15,   '📵', 6),
-  ('agua',        'alimentacion', 'Tomar 2 vasos de agua',                          5,   '💧', 7),
-  ('fruta',       'alimentacion', 'Comer una fruta o verdura',                     10,   '🍎', 8),
-  ('disfrutar',   'bienestar',    'Hacer algo que disfruto',                       15,   '🎵', 9),
-  ('respirar',    'bienestar',    'Respirar con calma',                             5,   '🌬️', 10)
+insert into public.catalogo (id, categoria, nombre, minutos, emoji, orden, momento) values
+  ('caminar',     'movimiento',   'Salir a caminar',                               15,   '🚶', 1, null),
+  ('estirar',     'movimiento',   'Estirarte',                                      5,   '🧘', 2, null),
+  ('fuerza',      'movimiento',   'Ejercicio corto sin equipo',                    10,   '💪', 3, null),
+  ('levantarse',  'sueno',        'Levantarte a tu hora, sin posponer la alarma',  null, '⏰', 4, 'al despertar'),
+  ('tender_cama', 'sueno',        'Tender tu cama',                                 5,   '🛏️', 5, null),
+  ('pantallas',   'sueno',        'Apagar pantallas antes de dormir',              15,   '📵', 6, 'antes de dormir'),
+  ('agua',        'alimentacion', 'Tomar 2 vasos de agua',                          5,   '💧', 7, null),
+  ('fruta',       'alimentacion', 'Comer una fruta o verdura',                     10,   '🍎', 8, null),
+  ('disfrutar',   'bienestar',    'Hacer algo que disfruto',                       15,   '🎵', 9, null),
+  ('respirar',    'bienestar',    'Respirar con calma',                             5,   '🌬️', 10, null)
 on conflict (id) do update set
   categoria = excluded.categoria, nombre = excluded.nombre, minutos = excluded.minutos,
-  emoji = excluded.emoji, orden = excluded.orden, activa = true;
+  emoji = excluded.emoji, orden = excluded.orden, momento = excluded.momento, activa = true;
 
 -- Las acciones que ya no están en el catálogo se apagan (no se borran,
 -- por si alguien ya las había elegido).
@@ -646,3 +675,22 @@ on conflict (codigo) do nothing;
 insert into public.ligas (cohorte, nombre)
 select 'PRUEBA', 'Liga de prueba'
 where not exists (select 1 from public.ligas where cohorte = 'PRUEBA');
+
+-- Versión 0.4 (28-nov-2026): planes guardados ANTES de la corrección del sorteo.
+-- 1) Si el hueco quedó en una acción con momento propio (el error encontrado con
+--    uso real el 26-nov), pasa a la otra acción si es libre; si no, nadie lo lleva.
+-- 2) A los planes anteriores se les anota si su hueco salió de un sorteo válido
+--    (dos acciones sin momento propio). No cambia nada más del plan.
+-- Las dos instrucciones se pueden correr varias veces: la segunda vez no hacen nada.
+update public.participantes p set
+  accion_con_hueco = (select c.id from public.catalogo c
+                      where c.id in (p.accion_a, p.accion_b)
+                        and c.id <> p.accion_con_hueco and c.momento is null),
+  hueco_sorteado = false
+where p.accion_con_hueco in (select id from public.catalogo where momento is not null);
+
+update public.participantes p set
+  hueco_sorteado = (p.accion_b is not null and not exists (
+    select 1 from public.catalogo c
+    where c.id in (p.accion_a, p.accion_b) and c.momento is not null))
+where p.plan_en is not null and p.hueco_sorteado is null;

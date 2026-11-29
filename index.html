@@ -44,7 +44,7 @@
       <p class="paso">Paso 1 de 3</p>
       <div class="pasos" aria-hidden="true"><i class="va"></i><i></i><i></i></div>
       <h2>Este es tu alias</h2>
-      <p class="suave">No pedimos tu nombre, correo ni teléfono. La página te asigna un alias al azar para que nadie pueda identificarte.</p>
+      <p class="suave">Sin nombre, correo ni teléfono.</p>
 
       <form id="form-alta" novalidate>
         <label class="campo">
@@ -53,7 +53,7 @@
             <input id="alias" type="text" readonly aria-readonly="true" autocomplete="off">
             <button id="btn-generar" class="boton chico" type="button" aria-label="Cambiar por otro alias al azar">🎲 Otro</button>
           </span>
-          <small>Así te verá tu liga si aceptas aparecer en la tabla. Si no te gusta, toca «Otro».</small>
+          <small>Así te verá tu liga si aceptas aparecer en la tabla.</small>
         </label>
 
         <p class="resumen-aviso">Guardamos solo tu alias, tu plan y tu «cumplí» o «no cumplí» de cada día. Nadie ve qué acción elegiste y todo se borra a más tardar el 31 de diciembre de 2026.</p>
@@ -81,7 +81,7 @@
 
         <p id="error-alta" class="error" role="alert" hidden></p>
         <button id="btn-alta" class="boton principal" type="submit">Entrar</button>
-        <p class="suave chico">Usa siempre este mismo celular y navegador. Si borras los datos del navegador, pierdes tu acceso.</p>
+        <p class="suave chico">Vuelve siempre desde este mismo celular y navegador. No la agregues a la pantalla de inicio: ese ícono no guarda tu acceso.</p>
       </form>
     </section>
 
@@ -133,11 +133,6 @@
       <p id="fecha-dia" class="suave centro"></p>
       <div id="lista-registro"></div>
       <p id="semana-racha" class="suave chico centro"></p>
-
-      <div class="tarjeta" id="tarjeta-franja">
-        <p class="etiqueta">Tu hueco del día</p>
-        <div id="cambiar-franja" class="opciones chicas" role="radiogroup" aria-label="Mover el hueco del día"></div>
-      </div>
     </section>
 
     <!-- Historia 5 · Tabla de la liga -->
@@ -161,6 +156,11 @@
         <p id="datos-alias" class="grande"></p>
         <p class="etiqueta">Tu plan</p>
         <p id="datos-plan"></p>
+      </div>
+
+      <div class="tarjeta" id="tarjeta-franja">
+        <p class="etiqueta">Tu hueco del día</p>
+        <div id="cambiar-franja" class="opciones chicas" role="radiogroup" aria-label="Mover el hueco del día"></div>
       </div>
 
       <div class="tarjeta">

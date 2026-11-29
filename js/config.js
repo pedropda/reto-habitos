@@ -10,7 +10,7 @@ window.RETO_CONFIG = {
   supabaseKey: 'sb_publishable_3jRUOJPHRpoRxTeljFQjVg_GZ727HmN',
 
   // Datos del aviso de privacidad (los define el equipo; responsable: Ana)
-  responsable: '',     // quién firma como responsable
-  correoContacto: '',  // correo para dudas, salir o borrar datos
+  responsable: 'Ana del Carmen Tamayo Aranday',   // quién firma como responsable
+  correoContacto: 'adc.tamayo@ebc.edu.mx',        // correo para dudas, salir o borrar datos
   regionServidor: 'Estados Unidos, región us-east-1 (Virginia del Norte)',
 };

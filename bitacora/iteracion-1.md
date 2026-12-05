@@ -6,12 +6,12 @@
 
 | Campo | Registro |
 |---|---|
-| Historias terminadas | De las comprometidas (1 a 6): la 1, la 2, la 3 y la 6 están publicadas y probadas; el sorteo de la 3 se corrigió en la versión 0.4. La 4 (registro diario) y la 5 (tabla de la liga) están publicadas y pasan las pruebas en local, pero siguen «en progreso» porque al 28-nov no había ningún registro diario real. Adelanto de la iteración 2: las historias 7 a 11 están publicadas desde la versión 0.2. |
+| Historias terminadas | De las comprometidas (1 a 6): la 1, la 2, la 3 y la 6 están publicadas y probadas; el sorteo de la 3 se corrigió en la versión 0.4. La 4 (registro diario) quedó comprobada con uso real el 29-nov: 4 registros de una persona en dos días. La 5 (tabla de la liga) está publicada y pasa las pruebas en local, pero sigue «en progreso» hasta verla con más de una persona. Adelanto de la iteración 2: las historias 7 a 11 están publicadas desde la versión 0.2. |
 | Quién hizo qué | Pedro, con apoyo de Claude: código, base de datos, publicación, pruebas, marca, tablero y esta bitácora. Ana: responsable del aviso de privacidad (confirmó el 28-nov). Las demás aportaciones las registra cada integrante. |
 | Evidencia (capturas, liga, versión) | Página: https://pedropda.github.io/reto-habitos/ · Versiones: 0.2 (`52ec93c`, 25-nov), 0.3 (`f1617a5`, 26-nov) y 0.4 (`a7fd62b`, 28-nov) · Capturas con datos de prueba: `docs/pantallas-v0.2.png`, `docs/pantallas-v0.3.png` y `docs/pantallas-v0.4.png` · Tablero Kanban en Miro, actualizado el 29-nov. Faltan las capturas del tablero. |
 | Problemas y cómo se resolvieron | (1) El sorteo dio el hueco a una acción que ya tiene su propio momento del día; se encontró con la primera alta real y se corrigió en la 0.4, con la base de datos actualizada el 28-nov. (2) El código de la cohorte de prueba quedó en el repositorio público; se cerró esa cohorte y el equipo usa una privada. (3) En iPhone, la página agregada a la pantalla de inicio no comparte la sesión; el alta ahora pide no agregarla. Falta probarlo en un iPhone real. (4) Una prueba fallaba desde que `js/config.js` trae la llave publicable; se corrigió. |
-| Qué aprendimos | El uso real encuentra lo que las pruebas en local no: el error del sorteo salió con la primera alta. Publicar las historias 7 a 11 antes de invitar evita cambiar la página con la prueba en curso. Construimos más rápido de lo que usamos: cuatro versiones en una semana y, al 28-nov, ningún registro diario real. Lo que falta es uso, no código. |
-| Qué cambia para la siguiente iteración | No se cambia la interfaz hasta tener datos de uso real. Primero: el primer registro diario real, el sorteo de las ligas y el envío del enlace a los 12 externos. El equipo registra su día cada noche desde el lunes 30. Se escribe la consulta del indicador 4 con `hueco_sorteado` y se dice en el Anexo F. Se cierran las revisiones externas (2 y 3 de diciembre). |
+| Qué aprendimos | El uso real encuentra lo que las pruebas en local no: el error del sorteo salió con la primera alta. Publicar las historias 7 a 11 antes de invitar evita cambiar la página con la prueba en curso. Construimos más rápido de lo que usamos: cuatro versiones en una semana y, al cierre, registros diarios de una sola persona. Lo que falta es uso, no código. |
+| Qué cambia para la siguiente iteración | No se cambia la interfaz hasta tener datos de uso real. Primero: el sorteo de las ligas y el envío del enlace a los 12 externos. El equipo registra su día cada noche desde el lunes 30. Se escribe la consulta del indicador 4 con `hueco_sorteado` y se dice en el Anexo F. Se cierran las revisiones externas (2 y 3 de diciembre). |
 
 ## Registro por día
 
@@ -38,8 +38,8 @@
 
 ### Viernes 27 de noviembre · punto de control
 
-- ¿El registro diario funciona en celular con el enlace público? Sin comprobar ese día: al 28-nov había 0 registros diarios en Supabase.
-- El plan B (Google Forms con hoja de cálculo) no se activó. La comprobación queda para el primer registro real.
+- ¿El registro diario funciona en celular con el enlace público? Sin comprobar ese día. Se comprobó después: hay registros del 28 y del 29-nov (ver la entrada del 29).
+- El plan B (Google Forms con hoja de cálculo) no se activó.
 
 ### Sábado 28 de noviembre
 
@@ -65,8 +65,9 @@
 - **Versión 0.4 publicada.** El commit `a7fd62b` del 28-nov ya está en el repositorio público; la página pública es la 0.4.
 - **Responsable del aviso: confirmado.** Ana aceptó por mensaje el 28-nov por la noche figurar como responsable, con su correo de la EBC. Con eso se cierra el «visto bueno» que la entrada del 28-nov dejaba pendiente. Sigue pendiente la revisión legal del aviso (respuesta pedida para el 2 de diciembre); si la revisión dice que debe firmar otra persona, se cambia.
 - **Respuesta del profesor del Hackathon (29-nov).** Contestó al correo sobre el aviso y el responsable: revisará el tablero y los entregables, y se comenta el lunes 30 en clase. No pidió cambios.
-- **Tablero de Miro.** Las historias 7 a 11 (publicadas desde la 0.2) y las tres tarjetas de la 0.4 pasaron a «Finalizado»; la columna se ensanchó para que quepan. «En progreso» conserva las historias 4 y 5 hasta confirmarlas con uso real.
-- **Sigue pendiente:** el primer registro diario real en un celular (al 28-nov había 0 en Supabase), la prueba en un iPhone, el envío del enlace a los 12 externos, el sorteo de las ligas y las respuestas de las tres revisiones externas.
+- **Tablero de Miro.** Las historias 7 a 11 (publicadas desde la 0.2) y las tres tarjetas de la 0.4 pasaron a «Finalizado»; la columna se ensanchó para que quepan. La historia 4 y la tarjeta de la prueba interna también pasaron a «Finalizado»; «En progreso» conserva la historia 5 hasta verla con más de una persona.
+- **Registro diario comprobado con uso real.** Corte del 29-nov en Supabase: 3 altas, 1 plan guardado y 4 registros de una persona, del 28 y del 29-nov, todos cumplidos.
+- **Sigue pendiente:** la prueba en un iPhone, el envío del enlace a los 12 externos, el sorteo de las ligas y las respuestas de las tres revisiones externas.
 - **Retrospectiva.** El resumen de la iteración está en la tabla del inicio. Lo redactó Pedro con apoyo de Claude a partir de este registro; el resto del equipo puede agregar lo suyo.
 
 ---

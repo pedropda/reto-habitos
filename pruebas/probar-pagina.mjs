@@ -183,7 +183,8 @@ check('2 tarjetas: una con hueco y otra sin hueco',
 check('saludo con el alias', (await p.textContent('#saludo')) === 'Colibri22');
 await p.waitForFunction(() => !document.getElementById('toast').hidden);
 check('v0.4: al guardar el plan confirma sin hablar del sorteo', (await p.textContent('#toast')) === 'Listo. Tu plan quedó guardado.', await p.textContent('#toast'));
-check('v0.4: quien entra hoy no ve aviso de «ayer sin registrar»', !(await p.locator('#tab-ayer.falta').count()));
+check('v0.5: el registro diario ya no trae pestañas de «Hoy» y «Ayer»', (await p.locator('#tab-hoy, #tab-ayer, .selector-dia').count()) === 0);
+check('v0.5: el registro dice que es el día de hoy', (await p.textContent('#fecha-dia')).startsWith('Hoy, '), await p.textContent('#fecha-dia'));
 
 // registrar hoy
 const t0 = Date.now();
@@ -204,16 +205,10 @@ check('otro toque desmarca: queda una cumplida y una no', (await p.locator('.acc
 check('las tarjetas llevan emoji y color de su categoría', (await p.locator('.accion .emoji').count()) === 2 && (await p.locator('.accion[class*="cat-"]').count()) === 2);
 await foto(p, '4-registro');
 
-// ayer
-await p.tap('#tab-ayer');
-check('ayer empieza sin marcar', (await p.locator('button.check[aria-pressed="true"]').count()) === 0);
-await p.locator('.accion').nth(1).locator('button.check').tap();
-const esLunes = (await db.query(`select extract(isodow from public.hoy_cdmx())::int d`)).rows[0].d === 1;
-const esperado = esLunes ? '1 de 4' : '2 de 4';
-await p.waitForFunction(e => document.getElementById('semana-texto').textContent.startsWith(e), esperado);
-check('registrar ayer cuenta en la semana que le toca', true);
+// v0.5: solo se registra el día de hoy
+const hoyBD = (await db.query(`select public.hoy_cdmx()::text h`)).rows[0].h;
 const filasBD = (await db.query(`select fecha::text, accion_id, cumplio from public.registros order by fecha, accion_id`)).rows;
-check('en la base quedan 3 registros: 2 de hoy y 1 de ayer', filasBD.length === 3, JSON.stringify(filasBD));
+check('v0.5: en la base quedan 2 registros, los dos con fecha de hoy', filasBD.length === 2 && filasBD.every(f => f.fecha === hoyBD), JSON.stringify(filasBD));
 
 // mover franja (v0.4: el hueco se mueve desde «Mis datos», ya no desde el registro)
 check('v0.4: el registro diario ya no trae el selector del hueco', (await p.locator('#v-hoy #cambiar-franja').count()) === 0);
@@ -221,23 +216,19 @@ await p.tap('#nav-datos');
 await p.locator('#cambiar-franja .opcion', { hasText: 'Al llegar a casa' }).tap();
 await p.waitForTimeout(300);
 await p.tap('#nav-hoy');
-await p.tap('#tab-hoy');
 check('mover la franja se refleja en la tarjeta', (await p.locator('.hueco:not(.sin)').textContent()).includes('al llegar a casa'));
 check('y queda guardada en la base', (await db.query(`select franja from public.participantes`)).rows[0].franja === 'llegar_casa');
 
-// tabla: sin liga -> apagada -> encendida
-await p.tap('#nav-tabla');
-await p.waitForFunction(() => document.getElementById('tabla-mensaje').textContent.includes('no tienes liga'));
-check('historia 5: sin liga, lo explica', true);
-await admin(`update public.participantes set liga_id = (select id from public.ligas limit 1)`);
+// tabla: la liga se asigna sola al guardar el plan (v0.5) -> apagada -> encendida
 await p.tap('#nav-tabla');
 await p.waitForFunction(() => document.getElementById('tabla-mensaje').textContent.includes('no está encendida'));
-check('historia 6: tabla apagada por defecto', (await p.locator('#tabla-filas li').count()) === 0);
+check('v0.5: al guardar el plan ya tiene liga, sin que el equipo la asigne', (await p.textContent('#tabla-titulo')) === 'Liga de prueba', await p.textContent('#tabla-titulo'));
+check('historia 6: la tabla de una liga creada por el equipo está apagada por defecto', (await p.locator('#tabla-filas li').count()) === 0);
 await admin(`update public.ligas set tabla_encendida = true`);
 await p.tap('#nav-tabla');
 await p.waitForSelector('#tabla-filas li');
 const fila = await p.locator('#tabla-filas li').first().textContent();
-check('tabla encendida: alias y % de la meta propia', fila.includes('Colibri22 (tú)') && fila.includes(esLunes ? '25 %' : '50 %'), fila);
+check('tabla encendida: alias y % de la meta propia', fila.includes('Colibri22 (tú)') && fila.includes('25 %'), fila);
 check('la tabla no menciona acciones', !/Caminar|agua/i.test(await p.textContent('#v-tabla')));
 
 // volver a entrar sin el enlace
@@ -273,7 +264,6 @@ await q.locator('#opciones-dias .opcion', { hasText: '2' }).tap();
 await q.tap('#btn-hueco');
 await q.waitForSelector('#v-hoy:not([hidden])');
 check('con 1 acción: una tarjeta y lleva hueco', (await q.locator('.accion').count()) === 1 && (await q.locator('.hueco.sin').count()) === 0);
-await admin(`update public.participantes set liga_id = (select id from public.ligas limit 1)`);
 await q.tap('#nav-tabla');
 await q.waitForSelector('#tabla-filas li');
 check('B no aceptó aparecer: ve la tabla, pero no sale en ella',
@@ -281,7 +271,11 @@ check('B no aceptó aparecer: ve la tabla, pero no sale en ella',
 await foto(q, '5-tabla');
 
 // ===== Iteración 2 (historias 7 a 11) =====
-// Historia 8: mi semana y racha (A marcó sí hoy y ayer)
+// Historia 8: mi semana y racha. A lleva dos días cumplidos: el de ayer se pone
+// en la base, porque la página ya solo registra hoy (v0.5)
+await admin(`update public.participantes set plan_en = plan_en - interval '2 days' where alias = 'Colibri22';
+  insert into public.registros (participante_id, fecha, accion_id, cumplio)
+  select id, public.hoy_cdmx() - 1, accion_a, true from public.participantes where alias = 'Colibri22';`);
 await p.goto(BASE + '/');
 await p.waitForSelector('#v-hoy:not([hidden])');
 check('historia 8: mi semana muestra 7 días', (await p.locator('#semana-dias .dia').count()) === 7);
@@ -463,7 +457,7 @@ await foto(E.pagina, '15-acciones-claro');
 await E.pagina.goto(BASE + '/aviso.html');
 check('el aviso de privacidad lleva la marca y respeta el tema elegido', (await E.pagina.title()).includes('Racha') && (await tema(E.pagina)) === 'claro');
 
-// ===== v0.4: ayer sin registrar =====
+// ===== v0.5: un día sin registrar ya no se registra después =====
 const G = await nuevoCelular();
 const g = G.pagina;
 await g.goto(BASE + '/?c=PRUEBA');
@@ -482,13 +476,14 @@ await g.waitForSelector('#v-hoy:not([hidden])');
 await admin(`update public.participantes set plan_en = plan_en - interval '2 days' where alias = 'Nutria77'`);
 await g.reload();
 await g.waitForSelector('#v-hoy:not([hidden])');
-check('v0.4: con ayer sin registrar, la pestaña «Ayer» lleva un punto',
-  (await g.locator('#tab-ayer.falta .punto-falta').count()) === 1 && (await g.getAttribute('#tab-ayer', 'aria-label')) === 'Ayer: sin registrar');
-await foto(g, '17-ayer-sin-registrar');
-await g.tap('#tab-ayer');
+check('v0.5: con ayer sin registrar, la página no ofrece registrarlo',
+  (await g.locator('#tab-ayer, .punto-falta').count()) === 0 && (await g.locator('.accion button.check').count()) === 1);
 await g.locator('.accion').nth(0).locator('button.check').tap();
-await g.waitForFunction(() => document.getElementById('toast').textContent.startsWith('Ayer quedó registrado'));
-check('v0.4: al registrar ayer se confirma y el punto desaparece', !(await g.locator('#tab-ayer.falta').count()) && (await g.getAttribute('#tab-ayer', 'aria-label')) === null);
+await g.waitForFunction(() => document.getElementById('toast').textContent.startsWith('Día cumplido'));
+const filasG = (await db.query(`select r.fecha::text from public.registros r join public.participantes x on x.id = r.participante_id where x.alias = 'Nutria77'`)).rows;
+check('v0.5: lo que marca queda con fecha de hoy y la racha empieza en 1', filasG.length === 1 && filasG[0].fecha === hoyBD
+  && (await g.textContent('#racha-chip')).includes('1'), JSON.stringify(filasG));
+await foto(g, '17-solo-hoy');
 await g.tap('#nav-datos');
 await g.waitForSelector('#v-datos:not([hidden])');
 check('v0.4: «Mis datos» trae el selector del hueco', await g.locator('#v-datos #cambiar-franja .opcion[aria-checked="true"]').isVisible());

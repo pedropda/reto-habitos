@@ -90,10 +90,6 @@ check('una libre y una con momento propio: hueco_sorteado = false', await sortea
 check('dos con momento propio: hueco_sorteado = false', await sorteado(['pantallas', 'levantarse']) === false);
 check('una sola acción: hueco_sorteado = false', await sorteado(['caminar']) === false);
 
-// mi_estado manda el día en que se guardó el plan
-e = await persona(['caminar', 'agua']);
-check('mi_estado manda plan_desde = hoy para un plan recién guardado', e.plan_desde === e.hoy, JSON.stringify([e.plan_desde, e.hoy]));
-
 // Reparación de planes guardados antes de la corrección
 const viejo = async (acciones, conHueco) => {
   const est = await persona(acciones);

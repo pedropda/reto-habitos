@@ -215,10 +215,6 @@ a { color: var(--marca); }
 #semana-racha { margin: 14px 0 0; }
 
 /* ---------- Registro diario ---------- */
-.selector-dia { display: grid; grid-template-columns: 1fr 1fr; background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 14px; padding: 4px; gap: 4px; }
-.selector-dia button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; min-height: 42px; background: transparent; color: var(--suave); cursor: pointer; }
-.selector-dia button.activo { background: var(--borde); color: var(--texto); }
-.selector-dia .punto-falta { display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--marca); vertical-align: middle; }
 #fecha-dia { margin: 10px 0 0; }
 #fecha-dia::first-letter { text-transform: uppercase; }
 

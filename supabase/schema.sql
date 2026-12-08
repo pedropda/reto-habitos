@@ -1,7 +1,8 @@
 -- =====================================================================
 -- Racha (antes «Reto de hábitos») · base de datos (Supabase / Postgres)
--- Versión 0.4 · iteraciones 1 y 2 (historias 1 a 11) + corrección del sorteo
--- del hueco (28-nov-2026)
+-- Versión 0.5 · iteraciones 1 y 2 (historias 1 a 11) + corrección del sorteo
+-- del hueco (28-nov-2026) + solo se registra el día de hoy y la liga se
+-- asigna sola (7-dic-2026)
 --
 -- Cómo usarlo: Supabase > SQL Editor > pegar TODO este archivo > Run.
 -- Se puede correr varias veces sin romper nada.
@@ -10,7 +11,7 @@
 --   * No se guarda nombre, correo ni teléfono. Solo alias.
 --   * Cada participante solo lee SUS filas (RLS).
 --   * Nadie escribe directo en las tablas: todo pasa por las funciones
---     de abajo, que validan las reglas (solo hoy y ayer, hora de CDMX...).
+--     de abajo, que validan las reglas (solo el día de hoy, hora de CDMX...).
 --   * La tabla de la liga nunca dice qué acción hizo cada quien.
 -- =====================================================================
 
@@ -25,7 +26,8 @@ create table if not exists public.cohortes (
   creado_en   timestamptz not null default now()
 );
 
--- Liga = 3 o 4 personas de una cohorte. El equipo las sortea a mano.
+-- Liga = hasta 4 personas de una cohorte. Desde la versión 0.5 se asigna sola
+-- al guardar el plan (ver asignar_liga); el equipo puede mover a alguien a mano.
 create table if not exists public.ligas (
   id               bigint generated always as identity primary key,
   cohorte          text not null references public.cohortes(codigo),
@@ -190,8 +192,9 @@ begin
     v_d := v_d - 1;   -- hoy sigue abierto: todavía no cuenta como falla
   end if;
 
-  -- v_inicio - 1: el día del alta también se puede registrar "ayer"
-  while v_d >= v_inicio - 1 loop
+  -- Versión 0.5: la racha cuenta desde el día en que se guardó el plan. Ningún
+  -- día anterior suma, aunque tenga registro.
+  while v_d >= v_inicio loop
     if v_d = any (v_dias) then
       v_racha := v_racha + 1;
     else
@@ -264,6 +267,47 @@ end;
 $$;
 
 -- Historias 2 y 3: 1 o 2 micro-acciones, franja y días comprometidos.
+-- Versión 0.5 (7-dic-2026): la liga se asigna sola, sin sorteo a mano. Quien
+-- guarda su plan entra a la primera liga de su cohorte con lugar (4 personas
+-- por liga, por orden de llegada); si todas están llenas se crea una liga
+-- nueva con la tabla encendida. Solo la llaman guardar_plan y este archivo.
+create or replace function public.asignar_liga(p_participante uuid)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_cohorte text;
+  v_liga    bigint;
+begin
+  select cohorte into v_cohorte from public.participantes
+  where id = p_participante and plan_en is not null and liga_id is null;
+  if not found then
+    return;
+  end if;
+
+  -- Una asignación a la vez por cohorte: dos altas simultáneas no llenan de más
+  perform 1 from public.cohortes where codigo = v_cohorte for update;
+
+  select l.id into v_liga
+  from public.ligas l
+  where l.cohorte = v_cohorte
+    and (select count(*) from public.participantes p where p.liga_id = l.id) < 4
+  order by l.id
+  limit 1;
+
+  if v_liga is null then
+    insert into public.ligas (cohorte, nombre, tabla_encendida)
+    values (v_cohorte,
+            'Liga ' || (select count(*) + 1 from public.ligas where cohorte = v_cohorte),
+            true)
+    returning id into v_liga;
+  end if;
+
+  update public.participantes set liga_id = v_liga where id = p_participante;
+end;
+$$;
+
 -- Si eligió 2, aquí se sortea cuál lleva hueco (hipótesis 1).
 -- El hueco se sortea solo entre las acciones SIN momento propio (catalogo.momento
 -- vacío). Si solo una puede llevarlo, es esa; si ninguna puede, nadie lleva hueco.
@@ -334,6 +378,8 @@ begin
     dias_comprometidos = p_dias,
     plan_en            = now()
   where id = v_uid;
+
+  perform public.asignar_liga(v_uid);
 end;
 $$;
 
@@ -356,7 +402,11 @@ begin
 end;
 $$;
 
--- Historia 4: marcar sí o no. Solo hoy y ayer; la fecha la pone el servidor.
+-- Historia 4: marcar sí o no. Solo el día de hoy; la fecha la pone el servidor.
+-- Versión 0.5 (7-dic-2026): ya no se registra «ayer». Así nadie registra un día
+-- anterior a su plan ni completa la racha después. p_ayer se conserva solo para
+-- que las páginas abiertas con la versión 0.4 sigan registrando hoy; con
+-- p_ayer = true la función responde 'solo_hoy'.
 create or replace function public.registrar(
   p_accion  text,
   p_cumplio boolean,
@@ -370,8 +420,10 @@ as $$
 declare
   v_uid   uuid := auth.uid();
   v_p     public.participantes;
-  v_fecha date := public.hoy_cdmx() - case when p_ayer then 1 else 0 end;
 begin
+  if p_ayer then
+    raise exception 'solo_hoy';
+  end if;
   select * into v_p from public.participantes where id = v_uid;
   if not found or v_p.plan_en is null then
     raise exception 'sin_plan';
@@ -382,7 +434,7 @@ begin
   end if;
 
   insert into public.registros (participante_id, fecha, accion_id, cumplio)
-  values (v_uid, v_fecha, p_accion, p_cumplio)
+  values (v_uid, public.hoy_cdmx(), p_accion, p_cumplio)
   on conflict (participante_id, fecha, accion_id)
   do update set cumplio = excluded.cumplio, actualizado_en = now();
 end;
@@ -426,15 +478,11 @@ begin
       where c.id in (v_p.accion_a, v_p.accion_b)
     ), '[]'::jsonb),
     'hoy', v_hoy,
-    'ayer', v_hoy - 1,
-    -- Día (Ciudad de México) en que se guardó el plan: la página lo usa para no
-    -- avisar de un «ayer sin registrar» a quien entró hoy
-    'plan_desde', (v_p.plan_en at time zone 'America/Mexico_City')::date,
     'lunes', v_lunes,
     'registros', coalesce((
       select jsonb_agg(jsonb_build_object('fecha', r.fecha, 'accion', r.accion_id, 'cumplio', r.cumplio))
       from public.registros r
-      where r.participante_id = v_uid and r.fecha in (v_hoy, v_hoy - 1)
+      where r.participante_id = v_uid and r.fecha = v_hoy
     ), '[]'::jsonb),
     'dias_cumplidos_semana', v_cum,
     'pct_semana', public.pct_meta(v_cum, v_p.dias_comprometidos),
@@ -450,7 +498,7 @@ begin
           when d.dia = v_hoy and not exists (select 1 from public.registros r
                        where r.participante_id = v_uid and r.fecha = d.dia) then 'pendiente'
           when v_p.plan_en is null
-               or d.dia < (v_p.plan_en at time zone 'America/Mexico_City')::date - 1 then 'antes'
+               or d.dia < (v_p.plan_en at time zone 'America/Mexico_City')::date then 'antes'
           else 'no'
         end) order by d.dia)
       from (select (v_lunes + n) as dia from generate_series(0, 6) n) d
@@ -626,6 +674,7 @@ revoke execute on function
   public.mi_estado(),
   public.tabla_liga(),
   public.racha(uuid),
+  public.asignar_liga(uuid),
   public.cambiar_aparece(boolean),
   public.borrar_mis_datos(),
   public.indicadores(text)
@@ -694,3 +743,16 @@ update public.participantes p set
     select 1 from public.catalogo c
     where c.id in (p.accion_a, p.accion_b) and c.momento is not null))
 where p.plan_en is not null and p.hueco_sorteado is null;
+
+-- Versión 0.5 (7-dic-2026): quien ya tenía plan y seguía sin liga entra a una,
+-- en el orden en que guardó su plan. Se puede correr varias veces.
+do $$
+declare
+  r record;
+begin
+  for r in select id from public.participantes
+           where plan_en is not null and liga_id is null order by plan_en loop
+    perform public.asignar_liga(r.id);
+  end loop;
+end;
+$$;

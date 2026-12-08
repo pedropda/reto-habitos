@@ -1,6 +1,6 @@
-// Racha (antes «Reto de hábitos») · versión 0.4: ajustes para que la gente vuelva
-// (confirmación al cumplir, aviso de «ayer sin registrar», hueco en «Mis datos»)
-// sobre la versión 0.3 (marca y tema claro) y la 0.2 (historias 1 a 11).
+// Racha (antes «Reto de hábitos») · versión 0.5: solo se registra el día de hoy
+// (ya no hay pestaña «Ayer») y la liga se asigna sola, sobre la versión 0.4 (confirmación al cumplir,
+// hueco en «Mis datos»), la 0.3 (marca y tema claro) y la 0.2 (historias 1 a 11).
 // Página estática: toda la lógica de reglas vive en supabase/schema.sql.
 (function () {
   'use strict';
@@ -30,6 +30,7 @@
     plan_ya_guardado: 'Tu plan ya estaba guardado.',
     accion_invalida: 'Esa acción no es parte de tu plan.',
     sin_plan: 'Primero elige tus acciones y tu hueco.',
+    solo_hoy: 'Solo se puede registrar el día de hoy.',
     sin_alta: 'Primero elige tu alias.',
     valor_invalido: 'No se pudo guardar tu decisión. Inténtalo de nuevo.'
   };
@@ -41,7 +42,6 @@
   var elegidas = [];       // ids de acciones elegidas en el paso 2
   var franjaElegida = null;
   var diasElegidos = null;
-  var verAyer = false;
 
   // ---------- utilidades ----------
 
@@ -360,29 +360,9 @@
   }
 
   function pintarHoy() {
-    var fecha = verAyer ? estado.ayer : estado.hoy;
-    $('tab-hoy').classList.toggle('activo', !verAyer);
-    $('tab-ayer').classList.toggle('activo', verAyer);
-    $('tab-hoy').setAttribute('aria-selected', String(!verAyer));
-    $('tab-ayer').setAttribute('aria-selected', String(verAyer));
-    $('fecha-dia').textContent = fechaLarga(fecha);
-
-    // Si ayer quedó sin registrar y la meta de la semana sigue abierta, la pestaña
-    // «Ayer» lleva un punto: un día olvidado todavía se puede recuperar.
-    var faltaAyer = !!estado.plan_desde && estado.plan_desde < estado.hoy
-      && (estado.dias_cumplidos_semana || 0) < (estado.dias_comprometidos || 0)
-      && !(estado.registros || []).some(function (x) { return x.fecha === estado.ayer; });
-    var tabAyer = $('tab-ayer');
-    tabAyer.textContent = 'Ayer';
-    tabAyer.classList.toggle('falta', faltaAyer);
-    if (faltaAyer) {
-      var punto = crear('span', 'punto-falta');
-      punto.setAttribute('aria-hidden', 'true');
-      tabAyer.appendChild(punto);
-      tabAyer.setAttribute('aria-label', 'Ayer: sin registrar');
-    } else {
-      tabAyer.removeAttribute('aria-label');
-    }
+    // Solo se registra el día de hoy: la fecha la pone el servidor (Ciudad de México)
+    var fecha = estado.hoy;
+    $('fecha-dia').textContent = 'Hoy, ' + fechaLarga(fecha);
 
     var caja = $('lista-registro');
     caja.textContent = '';
@@ -427,16 +407,15 @@
     $('tarjeta-franja').hidden = !estado.accion_con_hueco;
   }
 
-  // Confirmación corta al cumplir: el primer «sí» de un día, o las dos acciones
-  function avisoDeCumplido(fecha, eraAyer, yaHabiaUnSi) {
+  // Confirmación corta al cumplir: el primer «sí» del día, o las dos acciones
+  function avisoDeCumplido(fecha, yaHabiaUnSi) {
     var hechas = (estado.registros || []).filter(function (x) { return x.fecha === fecha && x.cumplio; }).length;
     var r = estado.racha;
     if (!yaHabiaUnSi) {
-      if (eraAyer) return 'Ayer quedó registrado.' + (r > 1 ? ' Racha: ' + r + ' días.' : '');
       return r > 1 ? 'Día cumplido. Racha: ' + r + ' días.' : 'Día cumplido. Hoy empieza tu racha.';
     }
     if (estado.acciones.length === 2 && hechas === 2) {
-      return eraAyer ? 'Cumpliste tus dos acciones de ayer.' : 'Cumpliste tus dos acciones de hoy.';
+      return 'Cumpliste tus dos acciones de hoy.';
     }
     return '';
   }
@@ -470,8 +449,7 @@
   }
 
   async function marcar(accion, cumplio) {
-    var fecha = verAyer ? estado.ayer : estado.hoy;
-    var eraAyer = verAyer;
+    var fecha = estado.hoy;
     var antes = JSON.parse(JSON.stringify(estado.registros || []));
     var yaHabiaUnSi = antes.some(function (x) { return x.fecha === fecha && x.cumplio; });
     // Respuesta inmediata: se pinta primero y se guarda después
@@ -479,10 +457,10 @@
     estado.registros.push({ fecha: fecha, accion: accion, cumplio: cumplio });
     pintarHoy();
     try {
-      await rpc('registrar', { p_accion: accion, p_cumplio: cumplio, p_ayer: eraAyer });
+      await rpc('registrar', { p_accion: accion, p_cumplio: cumplio });
       estado = await rpc('mi_estado');
       pintarHoy();
-      var aviso = cumplio ? avisoDeCumplido(fecha, eraAyer, yaHabiaUnSi) : '';
+      var aviso = cumplio ? avisoDeCumplido(fecha, yaHabiaUnSi) : '';
       if (aviso) toast(aviso);
       else if (!cumplio) $('toast').hidden = true;   // al desmarcar, la confirmación anterior ya no aplica
     } catch (e) {
@@ -525,7 +503,7 @@
       return;
     }
     if (t.estado === 'sin_liga') {
-      $('tabla-mensaje').textContent = 'Todavía no tienes liga. El equipo las sortea antes de que arranque el reto. Mientras tanto, tu registro ya cuenta.';
+      $('tabla-mensaje').textContent = 'Todavía no tienes liga. Mientras tanto, tu registro ya cuenta.';
       return;
     }
     $('tabla-titulo').textContent = t.liga;
@@ -642,8 +620,6 @@
   $('btn-acciones').addEventListener('click', function () { pintarHueco(); mostrar('v-hueco'); });
   $('btn-hueco-atras').addEventListener('click', function () { mostrar('v-acciones'); });
   $('btn-hueco').addEventListener('click', guardarPlan);
-  $('tab-hoy').addEventListener('click', function () { verAyer = false; pintarHoy(); });
-  $('tab-ayer').addEventListener('click', function () { verAyer = true; pintarHoy(); });
   $('nav-tabla').addEventListener('click', abrirTabla);
   $('nav-datos').addEventListener('click', abrirDatos);
   $('datos-aparece').addEventListener('change', cambiarAparece);
@@ -658,9 +634,7 @@
   document.addEventListener('visibilitychange', async function () {
     if (document.visibilityState !== 'visible' || !sb || !estado || !estado.tiene_plan) return;
     try {
-      var nuevo = await rpc('mi_estado');
-      if (nuevo.hoy !== estado.hoy) verAyer = false;
-      estado = nuevo;
+      estado = await rpc('mi_estado');
       if (!$('v-hoy').hidden) pintarHoy();
     } catch (e) { /* sin conexión: no pasa nada */ }
   });

@@ -4,11 +4,20 @@ Página web de reto por cohorte para personas que trabajan y estudian. Cada quie
 
 Proyecto del Hackathon «Tendencias en nuevas tecnologías» (EBC, 2026). Hasta la versión 0.2 se llamó «Reto de hábitos»; desde la 0.3 la marca es **Racha**. El repositorio y el enlace conservan el nombre anterior para no romper los enlaces de invitación.
 
+**Versión 0.5 (7 de diciembre de 2026).** Solo se registra el día de hoy y la liga se asigna sola, antes de mandar el enlace a los participantes:
+
+- **Se quita la pestaña «Ayer».** El registro diario muestra solo el día de hoy. Un día sin registrar ya no se registra después; el comodín semanal de la racha sigue cubriendo un día fallado.
+- **Nadie registra un día anterior a su plan.** En la 0.4, quien entraba podía marcar «ayer» en su primer día y empezar con racha de 2.
+- **La racha y «mi semana» cuentan desde el día en que se guardó el plan**, no desde un día antes.
+- **La liga se asigna sola.** Al guardar su plan, cada quien entra a la primera liga de su cohorte con lugar: 4 personas por liga, por orden de llegada. Si todas están llenas se crea una liga nueva («Liga 1», «Liga 2»…) con la tabla encendida. Ya no hace falta el sorteo a mano; el reparto no es al azar.
+
+Esta versión **sí cambia la base de datos**. En una base nueva basta correr `supabase/schema.sql` completo. En el proyecto del equipo se publica primero la página y después se corre `supabase/migracion-0.5.sql`. Los registros de prueba con fecha anterior al plan no se borran: dejan de contar para la racha.
+
 **Versión 0.4 (28 de noviembre de 2026).** Ajustes para que la gente vuelva cada día, antes de invitar a participantes:
 
 - **Corrección del sorteo del hueco.** Las acciones con momento propio («Apagar pantallas antes de dormir», «Levantarte a tu hora») ya no se llevan el hueco. La base de datos anota en `hueco_sorteado` a quién sí se le sorteó.
 - **Confirmación al cumplir.** El primer «sí» del día responde «Día cumplido. Racha: N días».
-- **Ayer sin registrar.** Si ayer quedó en blanco y la meta de la semana sigue abierta, la pestaña «Ayer» lleva un punto.
+- **Ayer sin registrar.** Si ayer quedó en blanco y la meta de la semana sigue abierta, la pestaña «Ayer» lleva un punto. (Se quitó en la versión 0.5.)
 - **El hueco se mueve desde «Mis datos».** El registro diario queda solo con la semana, la racha y las acciones.
 - **El alta dice menos** y ya no habla del «sorteo».
 - **Pantalla de inicio.** Si alguien abre la página desde el ícono de la pantalla de inicio sin sesión, la página lo manda a su navegador en lugar de ofrecerle otra alta (ver «Pendientes»).
@@ -32,6 +41,7 @@ Esta versión **sí cambia la base de datos**. En una base nueva basta correr `s
 | `aviso.html` | Aviso de privacidad completo (borrador) |
 | `supabase/schema.sql` | Base de datos: tablas, reglas de acceso y funciones |
 | `supabase/migracion-0.4.sql` | Lo que se corrió en Supabase el 28-nov para pasar de la 0.3 a la 0.4: las mismas instrucciones de `schema.sql` que cambian. Se puede correr varias veces |
+| `supabase/migracion-0.5.sql` | Lo que se corre en Supabase para pasar de la 0.4 a la 0.5 (solo se registra el día de hoy). Se puede correr varias veces |
 | `supabase/propuesta-sorteo-hueco.sql` | Nota histórica: la propuesta del 26-nov ya está integrada en `schema.sql` (versión 0.4). No hay nada que correr ahí |
 | `pruebas/` | Pruebas automáticas de la base de datos y de la página |
 | `bitacora/` | Bitácora de proyecto, una entrada por iteración |
@@ -39,7 +49,7 @@ Esta versión **sí cambia la base de datos**. En una base nueva basta correr `s
 ## Cómo funciona
 
 - **Sin servidor propio.** La página habla directo con Supabase. El alta usa el acceso anónimo de Supabase: no hay nombre, correo ni teléfono.
-- **Las reglas viven en la base de datos.** Nadie escribe directo en las tablas; todo pasa por funciones que validan: solo se registra hoy y ayer, el día se calcula con la hora de la Ciudad de México, cada persona solo lee sus propios registros y la tabla de la liga nunca dice qué acción hizo cada quien.
+- **Las reglas viven en la base de datos.** Nadie escribe directo en las tablas; todo pasa por funciones que validan: solo se registra el día de hoy, el día se calcula con la hora de la Ciudad de México, cada persona solo lee sus propios registros y la tabla de la liga nunca dice qué acción hizo cada quien.
 - **Sorteo del hueco.** Quien elige 2 acciones recibe un sorteo: una lleva hueco del día y la otra no. Sirve para medir si el hueco ayuda. Las acciones que ya traen su momento («antes de dormir», «al despertar») no entran al sorteo; `participantes.hueco_sorteado` dice a quién sí se le sorteó.
 - **% de la meta propia** = días cumplidos de la semana entre días comprometidos, con tope de 100 %. La semana empieza el lunes.
 
@@ -58,8 +68,8 @@ Esta versión **sí cambia la base de datos**. En una base nueva basta correr `s
 |---|---|
 | Crear la cohorte real | Nueva fila en `cohortes` con un `codigo` en MAYÚSCULAS difícil de adivinar. El enlace de invitación es `.../?c=CODIGO` |
 | Cerrar las altas | `cohortes.abierta = false` |
-| Crear ligas | Nuevas filas en `ligas` con la `cohorte` y un `nombre` |
-| Asignar a alguien a una liga | Poner el `id` de la liga en `participantes.liga_id` |
+| Crear ligas | No hace falta: se crean solas al guardar el plan, de 4 personas y con la tabla encendida. A mano, solo si se quiere otro reparto: nuevas filas en `ligas` con la `cohorte` y un `nombre` |
+| Mover a alguien de liga | Poner el `id` de la otra liga en `participantes.liga_id` |
 | Encender o apagar la tabla de una liga | `ligas.tabla_encendida` |
 | Marcar a los integrantes del equipo | `participantes.es_equipo = true` (se reportan aparte) |
 | Saber quién entra a la comparación del hueco (indicador 4) | Solo `participantes.hueco_sorteado = true` |
@@ -80,7 +90,7 @@ npm install
 npm test
 ```
 
-`probar-sql.mjs` corre `schema.sql` en un Postgres local y revisa las reglas (66 comprobaciones). `probar-sorteo.mjs` revisa el sorteo del hueco y la reparación de los planes anteriores a la corrección (22 comprobaciones; también con `npm run sorteo`). `probar-pagina.mjs` abre la página en un navegador con tamaño de celular y recorre el flujo completo contra ese mismo Postgres (90 comprobaciones; las de la versión 0.4 revisan la confirmación al cumplir, el punto de «ayer», el hueco en «Mis datos» y la apertura desde la pantalla de inicio). En todas, la autenticación de Supabase está simulada: la prueba con el Supabase real se hace a mano con el enlace del equipo.
+`probar-sql.mjs` corre `schema.sql` en un Postgres local y revisa las reglas (76 comprobaciones). `probar-sorteo.mjs` revisa el sorteo del hueco y la reparación de los planes anteriores a la corrección (21 comprobaciones; también con `npm run sorteo`). `probar-pagina.mjs` abre la página en un navegador con tamaño de celular y recorre el flujo completo contra ese mismo Postgres (89 comprobaciones; las de las versiones 0.4 y 0.5 revisan la confirmación al cumplir, que solo se registre el día de hoy, la liga asignada sola, el hueco en «Mis datos» y la apertura desde la pantalla de inicio). En todas, la autenticación de Supabase está simulada: la prueba con el Supabase real se hace a mano con el enlace del equipo.
 
 ## Pendientes y decisiones abiertas
 

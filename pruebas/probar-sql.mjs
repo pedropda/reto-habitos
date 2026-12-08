@@ -82,19 +82,19 @@ check('plan con 1 acción: esa lleva hueco', e.acciones.length === 1 && e.accion
 await como(1);
 await falla('acción que no es mía', `select public.registrar('estirar', true)`, 'accion_invalida');
 await db.exec(`select public.registrar('caminar', true); select public.registrar('agua', false);`);
-await db.exec(`select public.registrar('agua', true, true);`); // ayer
+await falla('v0.5: ya no se registra ayer', `select public.registrar('agua', true, true)`, 'solo_hoy');
+await db.exec(`select public.registrar('agua', false, false);`); // páginas abiertas con la 0.4: hoy sigue entrando
 await db.exec(`select public.registrar('caminar', false);`);   // corrige hoy
 e = await rpc('public.mi_estado()');
-const hoyReg = e.registros.filter(r => r.fecha === e.hoy), ayerReg = e.registros.filter(r => r.fecha === e.ayer);
-check('registros de hoy y ayer, con corrección', hoyReg.length === 2 && hoyReg.every(r => r.cumplio === false)
-  && ayerReg.length === 1 && ayerReg[0].cumplio === true, JSON.stringify(e.registros));
+check('v0.5: solo hay registros de hoy, con corrección', e.registros.length === 2
+  && e.registros.every(r => r.fecha === e.hoy && r.cumplio === false) && !('ayer' in e), JSON.stringify(e.registros));
 const cdmx = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
 check('"hoy" es la fecha de la Ciudad de México', e.hoy === cdmx, `${e.hoy} vs ${cdmx}`);
 check('lunes es lunes', new Date(e.lunes + 'T12:00:00Z').getUTCDay() === 1, e.lunes);
 
 // --- RLS: cada quien solo lee lo suyo y nadie escribe directo ---
 let filas = (await db.query(`select participante_id from public.registros`)).rows;
-check('solo veo mis registros', filas.length === 3 && filas.every(f => f.participante_id === U(1)));
+check('solo veo mis registros', filas.length === 2 && filas.every(f => f.participante_id === U(1)));
 filas = (await db.query(`select alias from public.participantes`)).rows;
 check('solo veo mi fila de participante', filas.length === 1 && filas[0].alias === 'Lobo Gris');
 await falla('no puedo insertar registros directo', `insert into public.registros values ('${U(1)}','2026-01-01','caminar',true)`, 'permission denied');
@@ -104,8 +104,13 @@ await falla('no puedo leer ligas', `select * from public.ligas`, 'permission den
 check('sí leo el catálogo (10 acciones)', (await db.query(`select * from public.catalogo`)).rows.length === 10);
 
 // --- Historias 5 y 6: tabla e interruptor ---
-check('sin liga', (await rpc('public.tabla_liga()')).estado === 'sin_liga');
+// v0.5: al guardar el plan cada quien entra solo a la liga de su cohorte. La
+// «Liga de prueba» la creó el equipo, así que su tabla sigue apagada.
+check('v0.5: al guardar el plan ya tiene liga', (await rpc('public.tabla_liga()')).estado === 'apagada');
+await falla('v0.5: la página no puede llamar asignar_liga()', `select public.asignar_liga('${U(1)}')`, 'permission denied');
 await admin();
+const enLiga = (await db.query(`select count(distinct liga_id)::int ligas, count(*) filter (where liga_id is null)::int sin from public.participantes where plan_en is not null`)).rows[0];
+check('v0.5: los dos primeros quedan en la misma liga', enLiga.ligas === 1 && enLiga.sin === 0, JSON.stringify(enLiga));
 await db.exec(`update public.participantes set liga_id = (select id from public.ligas limit 1)`);
 await como(1);
 check('tabla apagada por defecto', (await rpc('public.tabla_liga()')).estado === 'apagada');
@@ -163,6 +168,18 @@ check('racha: dos fallas en la misma semana la rompen (un comodín por semana)',
 await admin(); await db.exec(`delete from public.registros`);
 await como(1);
 check('racha sin registros = 0', (await rpc('public.mi_estado()')).racha === 0);
+// v0.5: la racha y la semana cuentan desde el día en que se guardó el plan
+await admin(); await db.exec(`update public.participantes set plan_en = now() where id = '${U(1)}'`); await pon(1, [0, 1]);
+await como(1);
+e = await rpc('public.mi_estado()');
+check('v0.5: un registro anterior al plan no suma a la racha', e.racha === 1, 'racha ' + e.racha);
+await admin(); await db.exec(`delete from public.registros`);
+await como(1);
+e = await rpc('public.mi_estado()');
+check('v0.5: mi semana marca "antes" los días anteriores al plan, también el de ayer',
+  e.semana.slice(0, dow - 1).every(x => x.estado === 'antes'), JSON.stringify(e.semana));
+await admin(); await db.exec(`update public.participantes set plan_en = now() - interval '30 days' where id = '${U(1)}'`);
+await como(1);
 await falla('la página no puede llamar racha() de otra persona', `select public.racha('${U(2)}')`, 'permission denied');
 
 // Historia 8: mi semana
@@ -239,6 +256,36 @@ await admin();
 await db.exec(`delete from auth.users where id='${U(1)}'`);
 const quedan = (await db.query(`select count(*)::int n from public.registros where participante_id='${U(1)}'`)).rows[0].n;
 check('borrar al usuario borra sus registros', quedan === 0);
+
+// --- v0.5: la liga se asigna sola, 4 por liga y por orden de llegada ---
+await admin();
+await db.exec(`insert into public.cohortes (codigo, nombre) values ('LIGAS', 'Cohorte sin ligas creadas')`);
+const V = n => `00000000-0000-0000-0000-0000000001${n}0`;
+for (let i = 1; i <= 6; i++) {
+  await admin();
+  await db.exec(`insert into auth.users values ('${V(i)}')`);
+  await db.exec(`reset role; set test.uid = '${V(i)}'; set role authenticated;`);
+  await db.exec(`select public.alta('LIGAS', 'Persona ${i}', true, true)`);
+  if (i <= 5) await db.exec(`select public.guardar_plan(array['caminar'], 'comida', 3)`);
+}
+check('v0.5: quien todavía no guarda su plan no tiene liga', (await rpc('public.tabla_liga()')).estado === 'sin_liga');
+await admin();
+const ligasNuevas = (await db.query(`select l.nombre, l.tabla_encendida, count(p.id)::int n
+  from public.ligas l left join public.participantes p on p.liga_id = l.id
+  where l.cohorte = 'LIGAS' group by l.id order by l.id`)).rows;
+check('v0.5: las ligas se crean solas: 4 en la «Liga 1» y la quinta persona abre la «Liga 2»',
+  ligasNuevas.length === 2 && ligasNuevas[0].nombre === 'Liga 1' && ligasNuevas[0].n === 4
+  && ligasNuevas[1].nombre === 'Liga 2' && ligasNuevas[1].n === 1, JSON.stringify(ligasNuevas));
+check('v0.5: las ligas que se crean solas nacen con la tabla encendida', ligasNuevas.every(l => l.tabla_encendida));
+await db.exec(`reset role; set test.uid = '${V(1)}'; set role authenticated;`);
+let tl = await rpc('public.tabla_liga()');
+check('v0.5: la primera persona ve su liga completa sin que el equipo haga nada', tl.estado === 'encendida' && tl.liga === 'Liga 1' && tl.filas.length === 4, JSON.stringify(tl));
+// Quien ya tenía plan y no tenía liga (planes de la 0.4): la recibe al correr el archivo otra vez
+await admin();
+await db.exec(`update public.participantes set liga_id = null where id = '${V(5)}'`);
+await db.exec(schema);
+const repuesta = (await db.query(`select l.nombre from public.participantes p join public.ligas l on l.id = p.liga_id where p.id = '${V(5)}'`)).rows;
+check('v0.5: al correr el archivo otra vez, quien tenía plan y no tenía liga entra a una', repuesta.length === 1 && repuesta[0].nombre === 'Liga 2', JSON.stringify(repuesta));
 
 console.log(`\n${ok} pruebas pasaron, ${mal} fallaron`);
 process.exit(mal ? 1 : 0);

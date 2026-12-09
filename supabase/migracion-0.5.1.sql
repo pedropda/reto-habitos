@@ -22,6 +22,7 @@
 --      Los alias que ya existen no cambian.
 -- 3) guardar_plan(): bloquea la fila, así dos llamadas al mismo tiempo no
 --    sobrescriben el plan ni repiten el sorteo del hueco.
+-- 4) rls_auto_enable() (de Supabase) deja de poder llamarse por la API.
 --
 -- create or replace conserva los permisos que ya tenían alta() y guardar_plan().
 
@@ -30,6 +31,17 @@ alter default privileges in schema public revoke all on sequences from anon, aut
 alter default privileges in schema public revoke all on functions from anon, authenticated;
 alter default privileges revoke execute on functions from public;
 revoke all on all sequences in schema public from anon, authenticated;
+
+-- rls_auto_enable() es de Supabase («RLS automático en tablas nuevas», event
+-- trigger ensure_rls). Nació abierta a cualquiera; nadie debe llamarla por la
+-- API. Quitar el permiso no afecta al trigger (comprobado el 9-dic).
+do $$
+begin
+  if to_regprocedure('public.rls_auto_enable()') is not null then
+    revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+  end if;
+end;
+$$;
 
 create or replace function public.alta(
   p_codigo  text,

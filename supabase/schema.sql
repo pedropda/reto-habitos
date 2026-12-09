@@ -706,6 +706,18 @@ revoke execute on function
   public.indicadores(text)
 from public, anon, authenticated;
 
+-- 0.5.1: Supabase crea public.rls_auto_enable() cuando se activa «RLS automático
+-- en tablas nuevas» (event trigger ensure_rls). Nació con el permiso de Postgres
+-- para cualquiera; nadie debe poder llamarla por la API. Quitarlo no afecta al
+-- trigger: las tablas nuevas siguen naciendo con RLS (comprobado el 9-dic).
+do $$
+begin
+  if to_regprocedure('public.rls_auto_enable()') is not null then
+    revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+  end if;
+end;
+$$;
+
 grant execute on function
   public.alta(text, text, boolean, boolean),
   public.guardar_plan(text[], text, int),

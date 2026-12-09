@@ -101,11 +101,14 @@ const CONFIG = `window.RETO_CONFIG = { supabaseUrl: 'https://prueba.supabase.co'
   responsable: '', correoContacto: '', regionServidor: '' };`;
 
 const navegador = await chromium.launch({ channel: 'chrome', headless: true });
+const externos = []; // 0.5.1: pedidos a otros sitios (deben quedar en cero)
 // esquema = tema del sistema del celular simulado: 'light' (claro) o 'dark' (oscuro)
 async function nuevoCelular(conConfig = true, esquema = 'light') {
   const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'es-MX', colorScheme: esquema });
   await ctx.exposeFunction('__db', backend);
-  await ctx.route('**/cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'text/javascript', body: STUB }));
+  await ctx.route('**/js/vendor/supabase-js-*.js', r => r.fulfill({ contentType: 'text/javascript', body: STUB }));
+  // 0.5.1: la página ya no debe pedir nada a otros sitios (antes cargaba supabase-js del CDN)
+  await ctx.route(u => !u.href.startsWith(BASE), r => { externos.push(r.request().url()); return r.abort(); });
   // Sin configurar = un config.js vacío (el del repositorio ya trae la URL y la llave publicable)
   await ctx.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript',
     body: conConfig ? CONFIG : `window.RETO_CONFIG = { supabaseUrl: '', supabaseKey: '' };` }));
@@ -387,11 +390,11 @@ await p.goto(BASE + '/');
 await p.waitForSelector('#v-hoy:not([hidden])');
 check('v0.3: la pestaña del navegador dice «Racha»', (await p.title()) === 'Racha');
 check('v0.3: la marca se ve arriba, con logo', (await p.textContent('.marca')).trim() === 'Racha' && (await p.locator('.marca svg').count()) === 1);
-const iconos = await p.evaluate(async () => {
-  const ligas = [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]')].map(l => l.href);
-  const estados = await Promise.all(ligas.map(u => fetch(u).then(r => r.status)));
-  return { n: ligas.length, todosOk: estados.every(e => e === 200) };
-});
+// 0.5.1: se piden desde la prueba, no desde la página: la política de seguridad
+// no deja que la página haga fetch a su propio sitio (no lo necesita).
+const ligasIconos = await p.evaluate(() => [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]')].map(l => l.href));
+const estadosIconos = await Promise.all(ligasIconos.map(u => fetch(u).then(r => r.status)));
+const iconos = { n: ligasIconos.length, todosOk: estadosIconos.every(e => e === 200) };
 check('v0.3: ícono de la pestaña (SVG y PNG), ícono para iPhone y manifiesto se sirven', iconos.n === 4 && iconos.todosOk, JSON.stringify(iconos));
 const manifiesto = JSON.parse(readFileSync(join(RAIZ, 'site.webmanifest'), 'utf8'));
 check('v0.3: el manifiesto lleva el nombre y los íconos existen', manifiesto.name === 'Racha' && manifiesto.icons.every(i => { try { readFileSync(join(RAIZ, i.src)); return true; } catch { return false; } }));
@@ -456,6 +459,16 @@ check('tema claro: el catálogo se lee (contraste de 4.5 o más)', bajosCat.leng
 await foto(E.pagina, '15-acciones-claro');
 await E.pagina.goto(BASE + '/aviso.html');
 check('el aviso de privacidad lleva la marca y respeta el tema elegido', (await E.pagina.title()).includes('Racha') && (await tema(E.pagina)) === 'claro');
+check('v0.5.1: el aviso llena sus datos con js/aviso.js (sin script dentro del HTML)',
+  (await E.pagina.locator('[data-cfg]').first().textContent()) === '[por definir]'
+  && (await E.pagina.locator('script:not([src])').count()) === 0);
+const csp = async (pag, url) => { await pag.goto(BASE + url); return pag.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'); };
+const cspIndex = await csp(E.pagina, '/');
+const cspAviso = await csp(E.pagina, '/aviso.html');
+check('v0.5.1: las dos páginas traen política de seguridad: solo scripts propios, sin script en línea',
+  [cspIndex, cspAviso].every(c => c && /default-src 'none'/.test(c) && /script-src 'self'(;|$)/.test(c) && !/unsafe-/.test(c)), cspIndex + ' | ' + cspAviso);
+check('v0.5.1: la página principal solo se conecta al Supabase del proyecto',
+  /connect-src https:\/\/[a-z0-9]+\.supabase\.co wss:\/\/[a-z0-9]+\.supabase\.co;/.test(cspIndex), cspIndex);
 
 // ===== v0.5: un día sin registrar ya no se registra después =====
 const G = await nuevoCelular();
@@ -502,6 +515,7 @@ check('v0.4: el manifiesto pide abrir en el navegador, no como app aparte', mani
 
 const todos = [...A.errores, ...B.errores, ...C.errores, ...D.errores, ...E.errores, ...F.errores, ...G.errores];
 check('sin errores de JavaScript en consola', todos.length === 0, JSON.stringify(todos));
+check('v0.5.1: ninguna página pide nada a otros sitios (supabase-js va en js/vendor/)', externos.length === 0, JSON.stringify(externos));
 
 await navegador.close();
 servidor.close();

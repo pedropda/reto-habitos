@@ -4,14 +4,16 @@ Página web de reto por cohorte para personas que trabajan y estudian. Cada quie
 
 Proyecto del Hackathon «Tendencias en nuevas tecnologías» (EBC, 2026). Hasta la versión 0.2 se llamó «Reto de hábitos»; desde la 0.3 la marca es **Racha**. El repositorio y el enlace conservan el nombre anterior para no romper los enlaces de invitación.
 
-**Versión 0.5.1 (9 de diciembre de 2026).** Ajustes de seguridad, solo en la base de datos. El 9-dic alguien mostró en el grupo de la clase la llave de Supabase en la consola del navegador (`window.RETO_CONFIG`). Esa es la llave **publicable**: está hecha para verse, viene en este repositorio público y no da acceso a los datos de nadie; lo que se puede hacer lo deciden las reglas de la base. Una revisión de qué se puede hacer con ella no encontró forma de leer ni cambiar datos de otra persona, pero sí estos huecos menores, que se cierran:
+**Versión 0.5.1 (9 de diciembre de 2026).** Ajustes de seguridad en la base de datos y en la página. El 9-dic alguien mostró en el grupo de la clase la llave de Supabase en la consola del navegador (`window.RETO_CONFIG`). Esa es la llave **publicable**: está hecha para verse, viene en este repositorio público y no da acceso a los datos de nadie; lo que se puede hacer lo deciden las reglas de la base. Una revisión de qué se puede hacer con ella no encontró forma de leer ni cambiar datos de otra persona, pero sí estos huecos menores, que se cierran:
 
 - **Lo nuevo nace cerrado.** Supabase abre a la página cualquier tabla o función nueva de `public`; ahora lo que se agregue después queda cerrado hasta darle permiso a mano.
 - **El cupo no se rebasa** aunque lleguen varias altas al mismo tiempo, y con la cohorte llena ya no se puede averiguar qué alias están inscritos.
 - **Alias sin letras de otros alfabetos.** Ya no se puede copiar el alias de otra persona con una letra cirílica que se ve igual, ni usar alias sin letras ni números («___»). Los alias que ya existen no cambian.
 - **El plan no se sobrescribe** con dos llamadas al mismo tiempo (ni se repite el sorteo del hueco).
+- **`rls_auto_enable()` cerrada.** Supabase la crea para activar RLS en tablas nuevas y nacía abierta a la API; ya no se puede llamar (las tablas nuevas siguen naciendo con RLS).
+- **La página solo carga archivos propios.** `supabase-js` va copiado en `js/vendor/` (versión 2.120.0, la misma que servía el CDN) en lugar de cargarse del CDN sin versión fija, y las dos páginas traen una política de seguridad (CSP) que solo deja correr scripts propios y conectarse al Supabase del proyecto. El script del aviso de privacidad pasó a `js/aviso.js`.
 
-Para aplicarla se corre `supabase/migracion-0.5.1.sql` en el *SQL Editor*. No cambia la página y se puede correr con el reto en curso.
+La parte de base de datos ya se aplicó en Supabase el 9-dic con `supabase/migracion-0.5.1.sql` (se puede correr otra vez sin problema). Ese día se hicieron también pruebas negativas con la llave publicable contra el Supabase real: 55 de 55 bien (sin sesión no se lee ni se escribe nada; con una sesión anónima solo se ven las filas propias y no se puede escribir directo ni llamar funciones internas).
 
 **Versión 0.5 (7 de diciembre de 2026).** Solo se registra el día de hoy y la liga se asigna sola, antes de mandar el enlace a los participantes:
 
@@ -46,6 +48,8 @@ Esta versión **sí cambia la base de datos**. En una base nueva basta correr `s
 | `index.html`, `css/`, `js/app.js` | La página. Es estática: se publica tal cual con GitHub Pages |
 | `js/tema.js` | Tema claro u oscuro. La preferencia se guarda solo en el navegador de cada quien (`racha.tema`); no viaja a la base de datos |
 | `img/`, `site.webmanifest` | Logo, ícono de la pestaña (`favicon.svg` y PNG), ícono para la pantalla de inicio del celular y manifiesto |
+| `js/vendor/` | Copia fija de `supabase-js` 2.120.0 y su licencia (MIT). Para actualizarla se reemplaza el archivo y se cambia el nombre en `index.html` |
+| `js/aviso.js` | Llena los datos del aviso de privacidad desde `js/config.js` |
 | `js/config.js` | URL y llave **publicable** de Supabase, y los datos del aviso de privacidad |
 | `aviso.html` | Aviso de privacidad completo (borrador) |
 | `supabase/schema.sql` | Base de datos: tablas, reglas de acceso y funciones |
@@ -100,7 +104,7 @@ npm install
 npm test
 ```
 
-`probar-sql.mjs` corre `schema.sql` y `migracion-0.5.1.sql` en un Postgres local que imita los permisos por defecto de Supabase y revisa las reglas (84 comprobaciones). `probar-sorteo.mjs` revisa el sorteo del hueco y la reparación de los planes anteriores a la corrección (21 comprobaciones; también con `npm run sorteo`). `probar-pagina.mjs` abre la página en un navegador con tamaño de celular y recorre el flujo completo contra ese mismo Postgres (89 comprobaciones; las de las versiones 0.4 y 0.5 revisan la confirmación al cumplir, que solo se registre el día de hoy, la liga asignada sola, el hueco en «Mis datos» y la apertura desde la pantalla de inicio). En todas, la autenticación de Supabase está simulada: la prueba con el Supabase real se hace a mano con el enlace del equipo.
+`probar-sql.mjs` corre `schema.sql` y `migracion-0.5.1.sql` en un Postgres local que imita los permisos por defecto de Supabase y revisa las reglas (84 comprobaciones). `probar-sorteo.mjs` revisa el sorteo del hueco y la reparación de los planes anteriores a la corrección (21 comprobaciones; también con `npm run sorteo`). `probar-pagina.mjs` abre la página en un navegador con tamaño de celular y recorre el flujo completo contra ese mismo Postgres (93 comprobaciones; las de la 0.5.1 revisan la política de seguridad y que ninguna página pida nada a otros sitios; las de las versiones 0.4 y 0.5 revisan la confirmación al cumplir, que solo se registre el día de hoy, la liga asignada sola, el hueco en «Mis datos» y la apertura desde la pantalla de inicio). En todas, la autenticación de Supabase está simulada: la prueba con el Supabase real se hace a mano con el enlace del equipo.
 
 ## Pendientes y decisiones abiertas
 
@@ -113,6 +117,5 @@ npm test
 - **Alta en una sola frase** («Voy a *caminar* *antes de clase*, *4 días* a la semana») y recordatorios propios: ideas para la siguiente iteración.
 - **Racha (la cuenta de días).** Cuenta días cumplidos seguidos, con un comodín por semana. Alternativa por decidir: contarla por semanas cumplidas.
 - **Indicadores (historia 10).** Se consultan en el SQL Editor con `select * from public.indicadores('CODIGO');` y se exportan desde ahí, sin alias.
-- **Altas falsas con el código compartido.** Quien tenga el código de la cohorte puede crear cuentas anónimas en serie y llenar el cupo o las ligas (Supabase solo lo frena por límite de altas por IP). Lo que lo cierra no es código del repositorio: poner `cohortes.cupo` en el tamaño real del grupo, cerrar la cohorte (`abierta = false`) cuando ya entraron todos y, si hace falta, activar CAPTCHA para el acceso anónimo en *Authentication > Attack Protection* (pide un cambio en la página para mandar el token).
-- **Biblioteca de Supabase sin versión fija.** `index.html` carga `supabase-js@2` del CDN sin versión exacta ni `integrity`. Conviene fijar la versión con su hash, o copiar el archivo al repositorio.
+- **Altas falsas con el código compartido.** Quien tenga el código de la cohorte puede crear cuentas anónimas en serie y llenar el cupo o las ligas (Supabase solo lo frena por límite de altas por IP). Lo que lo cierra no es código del repositorio: cerrar la cohorte (`abierta = false`) cuando ya entraron todos (decidido: jueves 10-dic) y, si hace falta, activar CAPTCHA para el acceso anónimo en *Authentication > Attack Protection* (pide un cambio en la página para mandar el token).
 - Todo se borra a más tardar el 31 de diciembre de 2026.

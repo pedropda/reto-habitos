@@ -2,6 +2,7 @@
 <html lang="es-MX">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Aviso de privacidad · Racha</title>
@@ -55,10 +56,6 @@
     <p><a href="./">Volver</a></p>
   </main>
   <script src="js/config.js"></script>
-  <script>
-    document.querySelectorAll('[data-cfg]').forEach(function (el) {
-      el.textContent = (window.RETO_CONFIG || {})[el.getAttribute('data-cfg')] || '[por definir]';
-    });
-  </script>
+  <script src="js/aviso.js"></script>
 </body>
 </html>

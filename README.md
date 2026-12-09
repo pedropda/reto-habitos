@@ -13,7 +13,9 @@ Proyecto del Hackathon «Tendencias en nuevas tecnologías» (EBC, 2026). Hasta 
 - **`rls_auto_enable()` cerrada.** Supabase la crea para activar RLS en tablas nuevas y nacía abierta a la API; ya no se puede llamar (las tablas nuevas siguen naciendo con RLS).
 - **La página solo carga archivos propios.** `supabase-js` va copiado en `js/vendor/` (versión 2.120.0, la misma que servía el CDN) en lugar de cargarse del CDN sin versión fija, y las dos páginas traen una política de seguridad (CSP) que solo deja correr scripts propios y conectarse al Supabase del proyecto. El script del aviso de privacidad pasó a `js/aviso.js`.
 
-La parte de base de datos ya se aplicó en Supabase el 9-dic con `supabase/migracion-0.5.1.sql` (se puede correr otra vez sin problema). Ese día se hicieron también pruebas negativas con la llave publicable contra el Supabase real: 55 de 55 bien (sin sesión no se lee ni se escribe nada; con una sesión anónima solo se ven las filas propias y no se puede escribir directo ni llamar funciones internas).
+- **Solo acceso anónimo.** En Supabase se apagó el proveedor *Email* (*Authentication > Sign In / Providers*): la página no lo usa y dejaba crear cuentas con correo por la API. No había ninguna cuenta con correo.
+
+La parte de base de datos ya se aplicó en Supabase el 9-dic con `supabase/migracion-0.5.1.sql` (se puede correr otra vez sin problema). Ese día se hicieron también pruebas negativas con la llave publicable contra el Supabase real: 56 de 56 bien (sin sesión no se lee ni se escribe nada; con una sesión anónima solo se ven las filas propias y no se puede escribir directo ni llamar funciones internas).
 
 **Versión 0.5 (7 de diciembre de 2026).** Solo se registra el día de hoy y la liga se asigna sola, antes de mandar el enlace a los participantes:
 
@@ -69,7 +71,7 @@ Esta versión **sí cambia la base de datos**. En una base nueva basta correr `s
 
 ## Puesta en marcha
 
-1. **Supabase.** Crear un proyecto. En *Authentication > Sign In / Providers*, activar **Allow anonymous sign-ins**.
+1. **Supabase.** Crear un proyecto. En *Authentication > Sign In / Providers*, activar **Allow anonymous sign-ins** y apagar el proveedor **Email** (la página solo usa acceso anónimo).
 2. **Base de datos.** En *SQL Editor*, pegar todo `supabase/schema.sql` y correrlo. Se puede correr varias veces.
 3. **Configuración.** Copiar la *Project URL* y la llave *publishable* (`sb_publishable_...`) a `js/config.js`.
 4. **Publicar.** En GitHub: *Settings > Pages > Deploy from a branch > main / (root)*.

@@ -1,8 +1,10 @@
 // Prueba del schema.sql en un Postgres local (PGlite) con un auth simulado.
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 const schema = readFileSync(process.argv[2], 'utf8');
+const migracion051 = readFileSync(join(dirname(process.argv[2]), 'migracion-0.5.1.sql'), 'utf8');
 const db = new PGlite();
 let ok = 0, mal = 0;
 const check = (nombre, cond, extra = '') => {
@@ -23,10 +25,17 @@ await db.exec(`
     $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
   grant usage on schema auth to anon, authenticated;
   grant execute on function auth.uid() to anon, authenticated;
+  -- Como Supabase: todo lo nuevo de public nace abierto a anon y authenticated
+  alter default privileges in schema public grant all on tables    to anon, authenticated;
+  alter default privileges in schema public grant all on sequences to anon, authenticated;
+  alter default privileges in schema public grant all on functions to anon, authenticated;
 `);
 await db.exec(schema);
 await db.exec(schema); // se puede correr dos veces
 check('el schema corre dos veces sin error', true);
+await db.exec(migracion051);
+await db.exec(migracion051);
+check('v0.5.1: la migración corre dos veces sobre el schema sin error', true);
 
 const U = n => `00000000-0000-0000-0000-00000000000${n}`;
 for (let i = 1; i <= 5; i++) await db.exec(`insert into auth.users values ('${U(i)}')`);
@@ -49,6 +58,13 @@ await como(2);
 await falla('alias ocupado (sin importar mayúsculas)', `select public.alta('PRUEBA','lobo gris', true, false)`, 'alias_ocupado');
 await db.exec(`select public.alta('PRUEBA','Ñandú_7', true, false)`);
 check('alias con ñ y acento', (await rpc('public.mi_estado()')).alias === 'Ñandú_7');
+// v0.5.1: solo letras latinas (con acentos del español) y al menos una letra o número
+await como(3);
+await falla('v0.5.1: alias con una «е» cirílica que se ve igual a la «e»', `select public.alta('PRUEBA','Pеdro', true, false)`, 'alias_invalido');
+await falla('v0.5.1: alias solo con guiones bajos', `select public.alta('PRUEBA','___', true, false)`, 'alias_invalido');
+await falla('v0.5.1: alias solo con guion y espacio', `select public.alta('PRUEBA','- -', true, false)`, 'alias_invalido');
+await falla('v0.5.1: «Ñandú_7» escrito con acentos sueltos cuenta como el mismo alias',
+  `select public.alta('PRUEBA','Ñandú_7', true, false)`, 'alias_ocupado');
 await admin();
 const c = (await db.query(`select consentimiento_en, aparece_en_tabla from public.participantes where id='${U(1)}'`)).rows[0];
 check('se guarda fecha y hora del consentimiento', c.consentimiento_en instanceof Date && c.aparece_en_tabla === true);
@@ -57,6 +73,26 @@ check('se guarda fecha y hora del consentimiento', c.consentimiento_en instanceo
 await db.exec(`reset role; set test.uid=''; set role anon;`);
 await falla('anon no puede llamar funciones', `select public.mi_estado()`, 'permission denied');
 await falla('anon no lee participantes', `select * from public.participantes`, 'permission denied');
+
+// v0.5.1: lo que se agregue después a public nace cerrado, aunque Supabase lo abra por defecto
+await admin();
+await db.exec(`create function public.funcion_nueva() returns int language sql as 'select 1';
+  create table public.tabla_nueva (x int generated always as identity);`);
+const priv = (await db.query(`select
+  has_function_privilege('anon', 'public.funcion_nueva()', 'execute') as funcion_anon,
+  has_function_privilege('authenticated', 'public.funcion_nueva()', 'execute') as funcion_auth,
+  has_table_privilege('anon', 'public.tabla_nueva', 'select,insert,update,delete') as tabla_anon,
+  has_table_privilege('authenticated', 'public.tabla_nueva', 'select,insert,update,delete') as tabla_auth,
+  has_sequence_privilege('authenticated', 'public.tabla_nueva_x_seq', 'usage,select,update') as secuencia_nueva,
+  has_sequence_privilege('authenticated', 'public.ligas_id_seq', 'usage,select,update') as secuencia_ligas`)).rows[0];
+check('v0.5.1: una función, tabla o secuencia nueva en public no queda abierta a la página',
+  Object.values(priv).every(v => v === false), JSON.stringify(priv));
+await db.exec(`drop function public.funcion_nueva(); drop table public.tabla_nueva;`);
+const abiertas = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute') order by 1`)).rows.map(r => r.proname);
+check('v0.5.1: la página solo puede llamar las 8 funciones que usa',
+  JSON.stringify(abiertas) === JSON.stringify(['alta', 'borrar_mis_datos', 'cambiar_aparece', 'cambiar_franja',
+    'guardar_plan', 'mi_estado', 'registrar', 'tabla_liga']), JSON.stringify(abiertas));
 
 // --- Historias 2 y 3: plan ---
 await como(1);
@@ -246,6 +282,8 @@ await admin();
 await db.exec(`update public.cohortes set cupo = 2`);
 await como(3);
 await falla('cohorte llena', `select public.alta('PRUEBA','Tercero', true, false)`, 'cohorte_llena');
+await falla('v0.5.1: con la cohorte llena no se puede averiguar si un alias existe',
+  `select public.alta('PRUEBA','Lobo Gris', true, false)`, 'cohorte_llena');
 await admin();
 await db.exec(`update public.cohortes set cupo = 40, abierta = false`);
 await como(3);

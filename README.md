@@ -4,6 +4,15 @@ Página web de reto por cohorte para personas que trabajan y estudian. Cada quie
 
 Proyecto del Hackathon «Tendencias en nuevas tecnologías» (EBC, 2026). Hasta la versión 0.2 se llamó «Reto de hábitos»; desde la 0.3 la marca es **Racha**. El repositorio y el enlace conservan el nombre anterior para no romper los enlaces de invitación.
 
+**Versión 0.5.1 (9 de diciembre de 2026).** Ajustes de seguridad, solo en la base de datos. El 9-dic alguien mostró en el grupo de la clase la llave de Supabase en la consola del navegador (`window.RETO_CONFIG`). Esa es la llave **publicable**: está hecha para verse, viene en este repositorio público y no da acceso a los datos de nadie; lo que se puede hacer lo deciden las reglas de la base. Una revisión de qué se puede hacer con ella no encontró forma de leer ni cambiar datos de otra persona, pero sí estos huecos menores, que se cierran:
+
+- **Lo nuevo nace cerrado.** Supabase abre a la página cualquier tabla o función nueva de `public`; ahora lo que se agregue después queda cerrado hasta darle permiso a mano.
+- **El cupo no se rebasa** aunque lleguen varias altas al mismo tiempo, y con la cohorte llena ya no se puede averiguar qué alias están inscritos.
+- **Alias sin letras de otros alfabetos.** Ya no se puede copiar el alias de otra persona con una letra cirílica que se ve igual, ni usar alias sin letras ni números («___»). Los alias que ya existen no cambian.
+- **El plan no se sobrescribe** con dos llamadas al mismo tiempo (ni se repite el sorteo del hueco).
+
+Para aplicarla se corre `supabase/migracion-0.5.1.sql` en el *SQL Editor*. No cambia la página y se puede correr con el reto en curso.
+
 **Versión 0.5 (7 de diciembre de 2026).** Solo se registra el día de hoy y la liga se asigna sola, antes de mandar el enlace a los participantes:
 
 - **Se quita la pestaña «Ayer».** El registro diario muestra solo el día de hoy. Un día sin registrar ya no se registra después; el comodín semanal de la racha sigue cubriendo un día fallado.
@@ -42,6 +51,7 @@ Esta versión **sí cambia la base de datos**. En una base nueva basta correr `s
 | `supabase/schema.sql` | Base de datos: tablas, reglas de acceso y funciones |
 | `supabase/migracion-0.4.sql` | Lo que se corrió en Supabase el 28-nov para pasar de la 0.3 a la 0.4: las mismas instrucciones de `schema.sql` que cambian. Se puede correr varias veces |
 | `supabase/migracion-0.5.sql` | Lo que se corre en Supabase para pasar de la 0.4 a la 0.5 (solo se registra el día de hoy). Se puede correr varias veces |
+| `supabase/migracion-0.5.1.sql` | Ajustes de seguridad de la 0.5.1 (permisos por defecto, cupo, alias, plan). Se puede correr varias veces y con el reto en curso |
 | `supabase/propuesta-sorteo-hueco.sql` | Nota histórica: la propuesta del 26-nov ya está integrada en `schema.sql` (versión 0.4). No hay nada que correr ahí |
 | `pruebas/` | Pruebas automáticas de la base de datos y de la página |
 | `bitacora/` | Bitácora de proyecto, una entrada por iteración |
@@ -90,7 +100,7 @@ npm install
 npm test
 ```
 
-`probar-sql.mjs` corre `schema.sql` en un Postgres local y revisa las reglas (76 comprobaciones). `probar-sorteo.mjs` revisa el sorteo del hueco y la reparación de los planes anteriores a la corrección (21 comprobaciones; también con `npm run sorteo`). `probar-pagina.mjs` abre la página en un navegador con tamaño de celular y recorre el flujo completo contra ese mismo Postgres (89 comprobaciones; las de las versiones 0.4 y 0.5 revisan la confirmación al cumplir, que solo se registre el día de hoy, la liga asignada sola, el hueco en «Mis datos» y la apertura desde la pantalla de inicio). En todas, la autenticación de Supabase está simulada: la prueba con el Supabase real se hace a mano con el enlace del equipo.
+`probar-sql.mjs` corre `schema.sql` y `migracion-0.5.1.sql` en un Postgres local que imita los permisos por defecto de Supabase y revisa las reglas (84 comprobaciones). `probar-sorteo.mjs` revisa el sorteo del hueco y la reparación de los planes anteriores a la corrección (21 comprobaciones; también con `npm run sorteo`). `probar-pagina.mjs` abre la página en un navegador con tamaño de celular y recorre el flujo completo contra ese mismo Postgres (89 comprobaciones; las de las versiones 0.4 y 0.5 revisan la confirmación al cumplir, que solo se registre el día de hoy, la liga asignada sola, el hueco en «Mis datos» y la apertura desde la pantalla de inicio). En todas, la autenticación de Supabase está simulada: la prueba con el Supabase real se hace a mano con el enlace del equipo.
 
 ## Pendientes y decisiones abiertas
 
@@ -103,4 +113,6 @@ npm test
 - **Alta en una sola frase** («Voy a *caminar* *antes de clase*, *4 días* a la semana») y recordatorios propios: ideas para la siguiente iteración.
 - **Racha (la cuenta de días).** Cuenta días cumplidos seguidos, con un comodín por semana. Alternativa por decidir: contarla por semanas cumplidas.
 - **Indicadores (historia 10).** Se consultan en el SQL Editor con `select * from public.indicadores('CODIGO');` y se exportan desde ahí, sin alias.
+- **Altas falsas con el código compartido.** Quien tenga el código de la cohorte puede crear cuentas anónimas en serie y llenar el cupo o las ligas (Supabase solo lo frena por límite de altas por IP). Lo que lo cierra no es código del repositorio: poner `cohortes.cupo` en el tamaño real del grupo, cerrar la cohorte (`abierta = false`) cuando ya entraron todos y, si hace falta, activar CAPTCHA para el acceso anónimo en *Authentication > Attack Protection* (pide un cambio en la página para mandar el token).
+- **Biblioteca de Supabase sin versión fija.** `index.html` carga `supabase-js@2` del CDN sin versión exacta ni `integrity`. Conviene fijar la versión con su hash, o copiar el archivo al repositorio.
 - Todo se borra a más tardar el 31 de diciembre de 2026.

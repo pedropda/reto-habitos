@@ -2,7 +2,7 @@
 -- Racha (antes «Reto de hábitos») · base de datos (Supabase / Postgres)
 -- Versión 0.5 · iteraciones 1 y 2 (historias 1 a 11) + corrección del sorteo
 -- del hueco (28-nov-2026) + solo se registra el día de hoy y la liga se
--- asigna sola (7-dic-2026)
+-- asigna sola (7-dic-2026) + ajustes de seguridad 0.5.1 (9-dic-2026)
 --
 -- Cómo usarlo: Supabase > SQL Editor > pegar TODO este archivo > Run.
 -- Se puede correr varias veces sin romper nada.
@@ -14,6 +14,16 @@
 --     de abajo, que validan las reglas (solo el día de hoy, hora de CDMX...).
 --   * La tabla de la liga nunca dice qué acción hizo cada quien.
 -- =====================================================================
+
+-- ---------- Permisos por defecto (versión 0.5.1) ----------------------
+-- Supabase abre a anon y authenticated cualquier tabla, secuencia o función
+-- NUEVA del esquema public, y Postgres deja que cualquiera ejecute una función
+-- nueva. Aquí se quita eso: lo que se agregue después nace cerrado y solo se
+-- abre con un grant explícito, como el de las funciones del final.
+alter default privileges in schema public revoke all on tables    from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+alter default privileges in schema public revoke all on functions from anon, authenticated;
+alter default privileges revoke execute on functions from public;
 
 -- ---------- Tablas ---------------------------------------------------
 
@@ -105,6 +115,7 @@ alter table public.registros     enable row level security;
 -- cohortes y ligas no se exponen: se consultan únicamente dentro de las funciones.
 revoke all on public.cohortes, public.ligas, public.catalogo,
               public.participantes, public.registros from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;   -- 0.5.1
 grant usage on schema public to authenticated;
 grant select on public.catalogo, public.participantes, public.registros to authenticated;
 
@@ -225,7 +236,8 @@ set search_path = ''
 as $$
 declare
   v_uid     uuid := auth.uid();
-  v_alias   text := btrim(regexp_replace(coalesce(p_alias, ''), '\s+', ' ', 'g'));
+  -- 0.5.1: se normaliza (NFC), así «ú» escrita con acento suelto es la misma «ú»
+  v_alias   text := normalize(btrim(regexp_replace(coalesce(p_alias, ''), '\s+', ' ', 'g')), NFC);
   v_cohorte public.cohortes;
   v_total   int;
 begin
@@ -239,23 +251,34 @@ begin
     raise exception 'falta_consentimiento';
   end if;
 
-  select * into v_cohorte from public.cohortes where codigo = upper(btrim(coalesce(p_codigo, '')));
+  -- 0.5.1: «for update» bloquea la cohorte hasta que termine esta alta. Así dos
+  -- altas al mismo tiempo no pasan del cupo: la segunda cuenta cuando la
+  -- primera ya quedó guardada.
+  select * into v_cohorte from public.cohortes
+  where codigo = upper(btrim(coalesce(p_codigo, '')))
+  for update;
   if not found or not v_cohorte.abierta then
     raise exception 'codigo_invalido';
   end if;
 
-  -- 3 a 20 caracteres: letras, números, espacio, guion y guion bajo
-  if v_alias !~ '^[[:alnum:]_ -]{3,20}$' then
+  -- 0.5.1: el cupo se revisa antes que el alias, para que con la cohorte llena
+  -- nadie pueda averiguar qué alias ya están inscritos.
+  select count(*) into v_total from public.participantes where cohorte = v_cohorte.codigo;
+  if v_total >= v_cohorte.cupo then
+    raise exception 'cohorte_llena';
+  end if;
+
+  -- 3 a 20 caracteres: letras, números, espacio, guion y guion bajo, con al
+  -- menos una letra o número. 0.5.1: solo letras latinas con los acentos del
+  -- español, para que nadie copie un alias con letras de otro alfabeto que se
+  -- ven iguales (una «е» cirílica en lugar de una «e»).
+  if v_alias !~ '^[A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ_ -]{3,20}$'
+     or v_alias !~ '[A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ]' then
     raise exception 'alias_invalido';
   end if;
   if exists (select 1 from public.participantes
              where cohorte = v_cohorte.codigo and lower(alias) = lower(v_alias)) then
     raise exception 'alias_ocupado';
-  end if;
-
-  select count(*) into v_total from public.participantes where cohorte = v_cohorte.codigo;
-  if v_total >= v_cohorte.cupo then
-    raise exception 'cohorte_llena';
   end if;
 
   insert into public.participantes (id, cohorte, alias, consentimiento_en, aparece_en_tabla)
@@ -332,7 +355,10 @@ declare
   v_a_libre boolean;
   v_b_libre boolean := false;
 begin
-  select * into v_p from public.participantes where id = v_uid;
+  -- 0.5.1: «for update» bloquea la fila: si llegan dos guardar_plan al mismo
+  -- tiempo, el segundo ve el plan del primero y responde 'plan_ya_guardado'
+  -- en lugar de sobrescribirlo (y repetir el sorteo del hueco).
+  select * into v_p from public.participantes where id = v_uid for update;
   if not found then
     raise exception 'sin_alta';
   end if;
